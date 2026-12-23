@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8" standalone="no" ?>
+<modDesc descVersion="80">
+    <author>AutoDirector Team</author>
+    <version>1.2.0.0</version>
+
+    <title>
+        <en>Auto Director - Autonomous Farm Employees</en>
+        <br>Diretor Autônomo - Funcionários da Fazenda</br>
+    </title>
+
+    <description>
+        <en><![CDATA[Autonomous, multiplayer-first farm employee director for Farming Simulator 22.
+
+Issue high-level crop orders (e.g., "Grow Wheat on Field 12 and sell at best price") and let server-authoritative employees run your entire farm while you roam the map:
+- Seasonal planting calendar awareness (automatically waits for the right planting window when seasonal growth is on)
+- Smart multi-point field inspection (auto-skips redundant soil prep with direct-drill sowers, detects existing crops)
+- Zero-waste supply sourcing from farm silos first, shop purchase for deficit only, plus automatic mid-job refill
+- Solid & liquid fertilizer auto-detection, optional double-fertilization (+100% yield) and mechanical/herbicide weed control
+- Automatic fuel top-up (Diesel/DEF/Electric/Methane) & wear auto-repair so employees never stall
+- Autonomous animal husbandry & greenhouse care (keeps animal pens fed/watered and greenhouses supplied)
+- Live combine grain-tank unloading, real trailer transport (AIJobDeliver) with Hybrid fallback, best-price selling & peak-price memory
+- 4-tab dashboard (New Order + economics preview, Active Orders + Pause/Resume All, Fleet & Finance, Settings) and live HUD.
+
+100% Multiplayer & Dedicated Server compatible with strict farmId isolation and XML savegame persistence.
+Default hotkeys: Left Alt + D (panel) | Left Alt + H (toggle HUD).]]></en>
+        <br><![CDATA[Diretor autônomo de funcionários para Farming Simulator 22, projetado desde o início para Multiplayer.
+
+Dê ordens completas (ex.: "Quero Trigo no Campo 12 e vender pelo melhor preço") e deixe seus funcionários gerenciarem toda a fazenda enquanto você passeia pelo mapa:
+- Consciência do calendário sazonal (aguarda automaticamente a janela correta de plantio sem dar erro)
+- Inspeção inteligente em 5 pontos (pula preparo se tiver plantadeira direta, detecta culturas já plantadas)
+- Suprimentos sem desperdício: usa silos da fazenda primeiro, compra só o que falta e reabastece no meio do campo
+- Fertilizante sólido/líquido automático, fertilização dupla opcional (+100% colheita) e controle de ervas daninhas
+- Reabastecimento automático de combustível (Diesel/Arla/Elétrico/Metano) e reparo automático de desgaste
+- Cuidados autônomos de pecuária e estufas (mantém comida e água de animais e água das estufas abastecidas)
+- Descarga automática da colheitadeira (>=85%), entrega real por carreta (AIJobDeliver) com fallback Híbrido e venda pelo melhor preço
+- Painel com 4 abas (Nova Ordem com prévia econômica, Ordens Ativas com Pausar/Retomar Todos, Frota & Finanças, Configurações) e HUD ao vivo.
+
+100% compatível com Multiplayer e servidor dedicado, isolamento por fazenda (farmId) e salvamento persistente no savegame.
+Atalhos padrão: Alt Esquerdo + D (painel) | Alt Esquerdo + H (HUD).]]></br>
+    </description>
+
+    <iconFilename>icon_autoDirector.png</iconFilename>
+    <multiplayer supported="true" />
+
+    <l10n filenamePrefix="l10n/l10n" />
+
+    <actions>
+        <action name="AUTODIRECTOR_OPEN_MENU" category="ONFOOT VEHICLE" />
+        <action name="AUTODIRECTOR_TOGGLE_HUD" category="ONFOOT VEHICLE" />
+    </actions>
+
+    <inputBinding>
+        <actionBinding action="AUTODIRECTOR_OPEN_MENU">
+            <binding device="KB_MOUSE_DEFAULT" input="KEY_lalt KEY_d" />
+        </actionBinding>
+        <actionBinding action="AUTODIRECTOR_TOGGLE_HUD">
+            <binding device="KB_MOUSE_DEFAULT" input="KEY_lalt KEY_h" />
+        </actionBinding>
+    </inputBinding>
+
+    <extraSourceFiles>
+        <sourceFile filename="scripts/core/Constants.lua" />
+        <sourceFile filename="scripts/core/Utils.lua" />
+        <sourceFile filename="scripts/core/FieldJobService.lua" />
+        <sourceFile filename="scripts/core/LogisticsService.lua" />
+        <sourceFile filename="scripts/core/MaintenanceService.lua" />
+        <sourceFile filename="scripts/core/HusbandryService.lua" />
+        <sourceFile filename="scripts/core/DirectorManager.lua" />
+        <sourceFile filename="scripts/net/DirectorEvents.lua" />
+        <sourceFile filename="scripts/gui/DirectorHud.lua" />
+        <sourceFile filename="scripts/gui/DirectorScreen.lua" />
+        <sourceFile filename="scripts/main.lua" />
+    </extraSourceFiles>
+</modDesc>

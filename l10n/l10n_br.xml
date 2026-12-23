@@ -1,0 +1,112 @@
+<?xml version="1.0" encoding="utf-8" standalone="no" ?>
+<l10n>
+    <elements>
+        <e k="input_AUTODIRECTOR_OPEN_MENU" v="Diretor Autônomo: Abrir painel" />
+        <e k="input_AUTODIRECTOR_TOGGLE_HUD" v="Diretor Autônomo: Mostrar/Ocultar HUD" />
+
+        <e k="ad_title" v="DIRETOR AUTÔNOMO DA FAZENDA" />
+        <e k="ad_subtitle" v="Gestão completa de funcionários, frota e ciclos produtivos (Multiplayer)" />
+        <e k="ad_close" v="Fechar" />
+
+        <e k="ad_tab_new" v="Nova Ordem" />
+        <e k="ad_tab_orders" v="Ordens Ativas" />
+        <e k="ad_tab_fleet" v="Frota &amp; Finanças" />
+        <e k="ad_tab_settings" v="Configurações" />
+
+        <e k="ad_label_field" v="Campo:" />
+        <e k="ad_label_crop" v="Cultura:" />
+        <e k="ad_label_cycle" v="Tipo de Ordem:" />
+        <e k="ad_label_sell" v="Destino da Colheita:" />
+        <e k="ad_label_worker" v="Funcionário:" />
+        <e k="ad_label_repeat" v="Repetir Ciclo Automaticamente:" />
+        <e k="ad_label_field_info" v="Estado atual do campo:" />
+
+        <e k="ad_label_logistics_mode" v="Modo de Logística:" />
+        <e k="ad_label_max_workers" v="Máx. Funcionários Simultâneos:" />
+        <e k="ad_label_hourly_wage" v="Salário/Hora (R$):" />
+        <e k="ad_label_freight_pct" v="Taxa de Frete/Entrega (%):" />
+        <e k="ad_label_contractor" v="Permitir Empreiteiro (se faltar máquina):" />
+        <e k="ad_label_double_fert" v="Fertilização Dupla Automática (+100%):" />
+        <e k="ad_label_auto_weed" v="Controle Automático de Ervas Daninhas:" />
+        <e k="ad_label_auto_maint" v="Combustível e Reparo Automáticos:" />
+        <e k="ad_label_auto_animals" v="Cuidar de Animais e Estufas Auto:" />
+        <e k="ad_label_show_hud" v="Mostrar HUD de Status na Tela:" />
+
+        <e k="ad_fleet_section_machines" v="PRONTIDÃO DA FROTA DA FAZENDA (LIVRES / TOTAL)" />
+        <e k="ad_fleet_section_market" v="ESTOQUE NO SILO &amp; MELHORES PREÇOS ATUAIS" />
+        <e k="ad_fleet_section_finance" v="RESUMO FINANCEIRO DO DIRETOR" />
+        <e k="ad_role_SOIL_PREP" v="Preparo de Solo (Arado/Cultivador)" />
+        <e k="ad_role_PLANT" v="Plantio (Semeadeira/Plantadeira)" />
+        <e k="ad_role_FERTILIZE" v="Fertilização (Pulverizador/Distribuidor)" />
+        <e k="ad_role_WEED" v="Ervas Daninhas (Capinadeira/Pulverizador)" />
+        <e k="ad_role_HARVEST" v="Colheita (Colheitadeira)" />
+        <e k="ad_role_TRAILER" v="Transporte (Trator/Caminhão + Carreta)" />
+
+        <e k="ad_btn_create" v="Criar Ordem" />
+        <e k="ad_btn_save_settings" v="Salvar Configurações" />
+        <e k="ad_btn_pause" v="Pausar" />
+        <e k="ad_btn_resume" v="Retomar" />
+        <e k="ad_btn_cancel" v="Cancelar" />
+        <e k="ad_btn_pause_all" v="Pausar Todos" />
+        <e k="ad_btn_resume_all" v="Retomar Todos" />
+        <e k="ad_btn_prev_page" v="Anterior" />
+        <e k="ad_btn_next_page" v="Próxima" />
+        <e k="ad_btn_clear_done" v="Limpar Concluídas" />
+
+        <e k="ad_bool_yes" v="Sim" />
+        <e k="ad_bool_no" v="Não" />
+        <e k="ad_auto_worker" v="Automático" />
+
+        <e k="ad_cycle_FULL_CYCLE" v="Ciclo Completo (Preparar -&gt; Vender)" />
+        <e k="ad_cycle_PLANT_ONLY" v="Apenas Plantar e Fertilizar" />
+        <e k="ad_cycle_HARVEST_ONLY" v="Apenas Colher e Entregar" />
+        <e k="ad_cycle_SELL_FROM_SILO" v="Vender Estoque do Silo" />
+
+        <e k="ad_sell_SELL_NOW" v="Vender Agora (Melhor Ponto)" />
+        <e k="ad_sell_STORE_ONLY" v="Armazenar no Silo da Fazenda" />
+        <e k="ad_sell_SELL_BEST_MONTH" v="Guardar e Vender no Pico de Preço" />
+
+        <e k="ad_mode_HYBRID" v="Híbrido (Realista + Fallback Seguro)" />
+        <e k="ad_mode_REALISTIC" v="Realista (Somente Veículos Reais)" />
+        <e k="ad_mode_MANAGER" v="Gerente (Logística Direta Estável)" />
+
+        <e k="ad_state_QUEUED" v="Na Fila" />
+        <e k="ad_state_PREPARE_SOIL" v="Preparando Solo" />
+        <e k="ad_state_RESUPPLY_SEED" v="Buscando/Comprando Semente" />
+        <e k="ad_state_PLANTING" v="Plantando" />
+        <e k="ad_state_RESUPPLY_FERT" v="Buscando/Comprando Fertilizante" />
+        <e k="ad_state_FERTILIZING" v="Fertilizando" />
+        <e k="ad_state_WAITING_GROWTH" v="Aguardando Crescimento" />
+        <e k="ad_state_HARVESTING" v="Colhendo" />
+        <e k="ad_state_LOGISTICS_DELIVER" v="Transportando Carga" />
+        <e k="ad_state_WAITING_PRICE" v="Aguardando Melhor Preço" />
+        <e k="ad_state_SELLING" v="Vendendo Produção" />
+        <e k="ad_state_PAUSED" v="Pausada" />
+        <e k="ad_state_COMPLETED" v="Concluída" />
+        <e k="ad_state_CANCELLED" v="Cancelada" />
+        <e k="ad_state_ERROR" v="Atenção / Aguardando" />
+        <e k="ad_state_WAITING_SEASON" v="Aguardando Época de Plantio" />
+        <e k="ad_state_WEEDING" v="Controlando Ervas Daninhas" />
+
+        <e k="ad_msg_no_fields" v="Sua fazenda ainda não possui campos próprios." />
+        <e k="ad_msg_no_orders" v="Nenhuma ordem criada ainda. Use a aba Nova Ordem!" />
+        <e k="ad_msg_order_created" v="Ordem #%d criada para %s (%s)!" />
+        <e k="ad_msg_order_sent" v="Ordem enviada ao servidor para %s (%s)!" />
+        <e k="ad_msg_invalid_field" v="Campo inválido ou não encontrado." />
+        <e k="ad_msg_field_already_ordered" v="Já existe uma ordem ativa para este campo!" />
+        <e k="ad_msg_field_empty" v="Campo vazio — não há cultura para colher." />
+        <e k="ad_msg_silo_empty" v="Silo vazio para esta cultura." />
+        <e k="ad_msg_plant_done" v="Plantio e fertilização concluídos." />
+        <e k="ad_msg_settings_saved" v="Configurações da fazenda atualizadas." />
+        <e k="ad_msg_no_permission" v="Sem permissão para gerenciar esta fazenda." />
+        <e k="ad_msg_field_not_owned" v="Este campo não pertence à sua fazenda." />
+        <e k="ad_msg_no_money" v="Saldo insuficiente para comprar insumos." />
+        <e k="ad_msg_no_machine" v="Nenhuma máquina compatível ociosa (ative Empreiteiro ou libere um veículo)." />
+        <e k="ad_msg_no_trailer" v="Nenhuma carreta ociosa encontrada para entrega (modo Realista)." />
+        <e k="ad_msg_sold" v="%s vendeu %d L de %s em %s (+R$ %d)." />
+        <e k="ad_msg_stored" v="%s armazenou %d L de %s no silo da fazenda." />
+        <e k="ad_hud_header" v="Diretor Autônomo" />
+        <e k="ad_hud_more" v="+%d ordem(ns) ativa(s)" />
+        <e k="ad_hud_profit" v="Lucro" />
+    </elements>
+</l10n>

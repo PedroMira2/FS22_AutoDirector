@@ -1,0 +1,11 @@
+# Build output (published via GitHub Releases)
+build/
+*.zip
+
+# OS / Editor files
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+.vscode/
+.idea/
