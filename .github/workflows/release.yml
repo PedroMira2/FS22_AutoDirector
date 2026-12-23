@@ -1,0 +1,48 @@
+name: Build & Publish FS22_AutoDirector Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to build and attach assets to (e.g. v1.4.3.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-upload:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      - name: Install validation & build tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libxml2-utils lua5.1 zip unzip
+
+      - name: Validate and build FS22_AutoDirector.zip
+        run: |
+          chmod +x tools/build_mod.sh
+          ./tools/build_mod.sh
+
+      - name: Upload assets to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --latest --title "FS22_AutoDirector $TAG" --generate-notes
+          fi
+          gh release upload "$TAG" \
+            build/FS22_AutoDirector.zip \
+            tools/atualizar_mod.bat \
+            tools/atualizar_mod.sh \
+            --clobber
