@@ -152,17 +152,51 @@ function ADDirectorScreen:refreshView()
 end
 
 function ADDirectorScreen:refreshNewOrderTab()
+    local farmId = ADUtils.getLocalFarmId()
+    local cycle = self.cycleIdx
+    local isSilo = (cycle == ADConstants.CYCLE.SELL_FROM_SILO)
+    local isPlantOnly = (cycle == ADConstants.CYCLE.PLANT_ONLY)
+    local isHarvestOnly = (cycle == ADConstants.CYCLE.HARVEST_ONLY)
+    local isFullCycle = (cycle == ADConstants.CYCLE.FULL_CYCLE)
+
+    -- Never allow STORE_ONLY when selling from the silo
+    if isSilo and self.sellIdx == ADConstants.SELL.STORE_ONLY then
+        self.sellIdx = ADConstants.SELL.SELL_NOW
+    end
+    -- Auto-repeat only applies to FULL_CYCLE
+    if not isFullCycle and self.autoRepeat then
+        self.autoRepeat = false
+    end
+
+    local selectedField = nil
     local areaHa = 1.0
+    local fieldObj = nil
+    local fieldStatus = nil
+    if #self.fields > 0 and not isSilo then
+        selectedField = self.fields[self.fieldIdx]
+        areaHa = selectedField.areaHa or 1.0
+        fieldObj = ADFieldJobService.getFieldById(selectedField.fieldId)
+        fieldStatus = selectedField.status
+    end
+
     if self.valField ~= nil then
-        if #self.fields > 0 then
-            local f = self.fields[self.fieldIdx]
-            areaHa = f.areaHa or 1.0
-            self.valField:setText(string.format("Campo %d (%.1f ha)", f.fieldId, areaHa))
+        if isSilo then
+            self.valField:setText(ADUtils.getText("ad_msg_na_silo"))
             if self.txtFieldStatus ~= nil then
-                local st = f.status
-                local desc = st.hasCrop
-                    and string.format("%s (%d/%d)%s", st.cropTitle, st.growthState, st.maxGrowthState, st.isReadyToHarvest and " [PRONTO]" or "")
-                    or "Vazio / Pronto para preparo"
+                self.txtFieldStatus:setText(ADUtils.getText("ad_label_field_info") .. " " .. ADUtils.getText("ad_msg_na_silo"))
+            end
+        elseif selectedField ~= nil then
+            self.valField:setText(string.format("Campo %d (%.1f ha)", selectedField.fieldId, areaHa))
+            if self.txtFieldStatus ~= nil then
+                local st = fieldStatus
+                local desc
+                if st.hasCrop then
+                    desc = string.format("%s (%d/%d)%s", st.cropTitle, st.growthState, st.maxGrowthState, st.isReadyToHarvest and " [PRONTO]" or "")
+                elseif st.isAlreadyWorked then
+                    desc = "Vazio (solo já preparado)"
+                else
+                    desc = "Vazio / Pronto para preparo"
+                end
                 self.txtFieldStatus:setText(ADUtils.getText("ad_label_field_info") .. " " .. desc)
             end
         else
@@ -174,39 +208,110 @@ function ADDirectorScreen:refreshNewOrderTab()
     end
 
     local crop = self.crops[self.cropIdx]
-    if self.valCrop ~= nil and crop ~= nil then
-        self.valCrop:setText(crop.title)
+    local effectiveCropName = crop ~= nil and crop.name or "WHEAT"
+    local effectiveCropTitle = crop ~= nil and crop.title or "-"
+
+    if isHarvestOnly and fieldStatus ~= nil then
+        if fieldStatus.hasCrop and fieldStatus.cropName ~= nil then
+            effectiveCropName = string.upper(fieldStatus.cropName)
+            effectiveCropTitle = fieldStatus.cropTitle
+            if self.valCrop ~= nil then
+                self.valCrop:setText(ADUtils.formatText("ad_msg_detected_crop", fieldStatus.cropTitle))
+            end
+        else
+            if self.valCrop ~= nil then
+                self.valCrop:setText(ADUtils.getText("ad_msg_field_empty"))
+            end
+        end
+    elseif self.valCrop ~= nil and crop ~= nil then
+        if isSilo then
+            local stored = math.floor(ADLogisticsService.getFarmStorageAmount(farmId, crop.name))
+            self.valCrop:setText(string.format("%s (%d L)", crop.title, stored))
+        else
+            self.valCrop:setText(crop.title)
+        end
     end
+
     if self.valCycle ~= nil then
-        self.valCycle:setText(ADUtils.getText("ad_cycle_" .. ADConstants.getCycleName(self.cycleIdx)))
+        self.valCycle:setText(ADUtils.getText("ad_cycle_" .. ADConstants.getCycleName(cycle)))
     end
+
     if self.valSell ~= nil then
-        self.valSell:setText(ADUtils.getText("ad_sell_" .. ADConstants.getSellName(self.sellIdx)))
+        if isPlantOnly then
+            self.valSell:setText(ADUtils.getText("ad_msg_na_no_harvest"))
+        else
+            self.valSell:setText(ADUtils.getText("ad_sell_" .. ADConstants.getSellName(self.sellIdx)))
+        end
     end
+
     if self.valWorker ~= nil then
         local w = self.workerOptions[self.workerIdx]
         self.valWorker:setText(w == "AUTO" and ADUtils.getText("ad_auto_worker") or tostring(w))
     end
+
     if self.valRepeat ~= nil then
-        self.valRepeat:setText(ADUtils.getText(self.autoRepeat and "ad_bool_yes" or "ad_bool_no"))
+        if isFullCycle then
+            self.valRepeat:setText(ADUtils.getText(self.autoRepeat and "ad_bool_yes" or "ad_bool_no"))
+        else
+            self.valRepeat:setText(ADUtils.getText("ad_msg_na_only_full"))
+        end
     end
 
-    if crop ~= nil and self.txtOrderPreview1 ~= nil and self.txtOrderPreview2 ~= nil then
-        local profile = ADConstants.getCropProfile(crop.name)
-        local estSeedL = math.floor(areaHa * profile.seedPerHa)
-        local estFertL = math.floor(areaHa * profile.fertPerHa * (self.editSettings.doubleFertilize and 2 or 1))
-        local estCost = (estSeedL * ADUtils.getSupplyUnitPrice("SEEDS")) + (estFertL * ADUtils.getSupplyUnitPrice("FERTILIZER"))
-        local yieldMult = self.editSettings.doubleFertilize and 1.45 or 1.225
-        local estYieldL = math.floor(areaHa * profile.yieldPerHa * yieldMult)
-        local best = ADLogisticsService.findBestSellingStation(crop.name)
-        local price1k = best ~= nil and math.floor(best.pricePerLiter * 1000 + 0.5) or 0
-        local estRev = best ~= nil and math.floor(estYieldL * best.pricePerLiter) or 0
-        local seasonTag = ADFieldJobService.canCropBePlantedNow(crop.name) and "[Época OK]" or "[Fora de Época -> Aguardará]"
+    if self.txtOrderPreview1 ~= nil and self.txtOrderPreview2 ~= nil then
+        local destShort = "Vender"
+        if self.sellIdx == ADConstants.SELL.STORE_ONLY then
+            destShort = "Silo"
+        elseif self.sellIdx == ADConstants.SELL.SELL_BEST_MONTH then
+            destShort = "Pico de Preço"
+        end
 
-        self.txtOrderPreview1:setText(string.format("%s  |  Sementes ~%d L | Fert ~%d L | Insumos ~R$ %s",
-            seasonTag, estSeedL, estFertL, ADUtils.formatMoney(estCost)))
-        self.txtOrderPreview2:setText(string.format("Colheita est.: ~%d L  |  Melhor venda: %s (R$ %s/1000L) -> ~R$ %s",
-            estYieldL, best ~= nil and best.name or "-", ADUtils.formatMoney(price1k), ADUtils.formatMoney(estRev)))
+        local best = ADLogisticsService.findBestSellingStation(effectiveCropName)
+        local price1k = best ~= nil and math.floor(best.pricePerLiter * 1000 + 0.5) or 0
+        local busy = (AutoDirector ~= nil and AutoDirector.manager ~= nil) and AutoDirector.manager:getBusyVehicleIds() or {}
+
+        if isSilo then
+            local stored = math.floor(ADLogisticsService.getFarmStorageAmount(farmId, effectiveCropName))
+            local estRev = best ~= nil and math.floor(stored * best.pricePerLiter) or 0
+            local machText = ADFieldJobService.describeFleetMatch(farmId, "TRAILER", effectiveCropName, busy, nil)
+            self.txtOrderPreview1:setText(string.format("Fluxo: Silo (%d L de %s) -> %s", stored, effectiveCropTitle, destShort))
+            self.txtOrderPreview2:setText(string.format("Próx. carreta: %s  |  %s (%s/1k) -> ~%s",
+                machText, best ~= nil and best.name or "-", ADUtils.formatMoney(price1k), ADUtils.formatMoney(estRev)))
+        elseif isHarvestOnly then
+            local machText = ADFieldJobService.describeFleetMatch(farmId, "HARVEST", effectiveCropName, busy, fieldObj)
+            self.txtOrderPreview1:setText(string.format("Fluxo: Colher (%s) -> %s", effectiveCropTitle, destShort))
+            self.txtOrderPreview2:setText(string.format("Próx. máq.: %s  |  Melhor venda: %s (%s/1k)",
+                machText, best ~= nil and best.name or "-", ADUtils.formatMoney(price1k)))
+        else
+            local profile = ADConstants.getCropProfile(effectiveCropName)
+            local estSeedL = math.floor(areaHa * profile.seedPerHa)
+            local estFertL = math.floor(areaHa * profile.fertPerHa * (self.editSettings.doubleFertilize and 2 or 1))
+            local estCost = (estSeedL * ADUtils.getSupplyUnitPrice("SEEDS")) + (estFertL * ADUtils.getSupplyUnitPrice("FERTILIZER"))
+            local yieldMult = self.editSettings.doubleFertilize and 1.45 or 1.225
+            local estYieldL = math.floor(areaHa * profile.yieldPerHa * yieldMult)
+            local estRev = best ~= nil and math.floor(estYieldL * best.pricePerLiter) or 0
+            local seasonTag = ADFieldJobService.canCropBePlantedNow(effectiveCropName) and "[Época OK]" or "[Fora de Época -> Aguardará]"
+
+            local startRole = "PLANT"
+            if fieldStatus ~= nil and fieldStatus.needsSoilPrep then
+                startRole = "SOIL_PREP"
+            end
+            local machText = ADFieldJobService.describeFleetMatch(farmId, startRole, effectiveCropName, busy, fieldObj)
+
+            local flow
+            if isPlantOnly then
+                flow = string.format("Plantar (%s) -> Fert.", effectiveCropTitle)
+            else
+                flow = string.format("Preparo -> %s -> Fert. -> Colher -> %s", effectiveCropTitle, destShort)
+            end
+
+            self.txtOrderPreview1:setText(string.format("Fluxo: %s  |  %s  |  Insumos ~%s", flow, seasonTag, ADUtils.formatMoney(estCost)))
+            if isPlantOnly then
+                self.txtOrderPreview2:setText(string.format("Próx. máq.: %s  |  Sementes ~%d L | Fert ~%d L", machText, estSeedL, estFertL))
+            else
+                self.txtOrderPreview2:setText(string.format("Próx. máq.: %s  |  Colheita ~%d L -> ~%s (%s)",
+                    machText, estYieldL, ADUtils.formatMoney(estRev), best ~= nil and best.name or "-"))
+            end
+        end
     end
 end
 
@@ -353,39 +458,120 @@ local function wrapIdx(idx, delta, count)
     return ((idx - 1 + delta) % count) + 1
 end
 
-function ADDirectorScreen:onClickFieldPrev() self.fieldIdx = wrapIdx(self.fieldIdx, -1, #self.fields); self:refreshNewOrderTab() end
-function ADDirectorScreen:onClickFieldNext() self.fieldIdx = wrapIdx(self.fieldIdx, 1, #self.fields); self:refreshNewOrderTab() end
-function ADDirectorScreen:onClickCropPrev() self.cropIdx = wrapIdx(self.cropIdx, -1, #self.crops); self:refreshNewOrderTab() end
-function ADDirectorScreen:onClickCropNext() self.cropIdx = wrapIdx(self.cropIdx, 1, #self.crops); self:refreshNewOrderTab() end
-function ADDirectorScreen:onClickCyclePrev() self.cycleIdx = wrapIdx(self.cycleIdx, -1, 4); self:refreshNewOrderTab() end
-function ADDirectorScreen:onClickCycleNext() self.cycleIdx = wrapIdx(self.cycleIdx, 1, 4); self:refreshNewOrderTab() end
-function ADDirectorScreen:onClickSellPrev() self.sellIdx = wrapIdx(self.sellIdx, -1, 3); self:refreshNewOrderTab() end
-function ADDirectorScreen:onClickSellNext() self.sellIdx = wrapIdx(self.sellIdx, 1, 3); self:refreshNewOrderTab() end
+function ADDirectorScreen:onClickFieldPrev()
+    if self.cycleIdx == ADConstants.CYCLE.SELL_FROM_SILO then return end
+    self.fieldIdx = wrapIdx(self.fieldIdx, -1, #self.fields)
+    self:refreshNewOrderTab()
+end
+
+function ADDirectorScreen:onClickFieldNext()
+    if self.cycleIdx == ADConstants.CYCLE.SELL_FROM_SILO then return end
+    self.fieldIdx = wrapIdx(self.fieldIdx, 1, #self.fields)
+    self:refreshNewOrderTab()
+end
+
+function ADDirectorScreen:onClickCropPrev()
+    if self.cycleIdx == ADConstants.CYCLE.HARVEST_ONLY then return end
+    self.cropIdx = wrapIdx(self.cropIdx, -1, #self.crops)
+    self:refreshNewOrderTab()
+end
+
+function ADDirectorScreen:onClickCropNext()
+    if self.cycleIdx == ADConstants.CYCLE.HARVEST_ONLY then return end
+    self.cropIdx = wrapIdx(self.cropIdx, 1, #self.crops)
+    self:refreshNewOrderTab()
+end
+
+function ADDirectorScreen:onClickCyclePrev()
+    self.cycleIdx = wrapIdx(self.cycleIdx, -1, 4)
+    if self.cycleIdx == ADConstants.CYCLE.SELL_FROM_SILO and self.sellIdx == ADConstants.SELL.STORE_ONLY then
+        self.sellIdx = ADConstants.SELL.SELL_NOW
+    end
+    if self.cycleIdx ~= ADConstants.CYCLE.FULL_CYCLE then
+        self.autoRepeat = false
+    end
+    self:refreshNewOrderTab()
+end
+
+function ADDirectorScreen:onClickCycleNext()
+    self.cycleIdx = wrapIdx(self.cycleIdx, 1, 4)
+    if self.cycleIdx == ADConstants.CYCLE.SELL_FROM_SILO and self.sellIdx == ADConstants.SELL.STORE_ONLY then
+        self.sellIdx = ADConstants.SELL.SELL_NOW
+    end
+    if self.cycleIdx ~= ADConstants.CYCLE.FULL_CYCLE then
+        self.autoRepeat = false
+    end
+    self:refreshNewOrderTab()
+end
+
+function ADDirectorScreen:onClickSellPrev()
+    if self.cycleIdx == ADConstants.CYCLE.PLANT_ONLY then return end
+    self.sellIdx = wrapIdx(self.sellIdx, -1, 3)
+    if self.cycleIdx == ADConstants.CYCLE.SELL_FROM_SILO and self.sellIdx == ADConstants.SELL.STORE_ONLY then
+        self.sellIdx = wrapIdx(self.sellIdx, -1, 3)
+    end
+    self:refreshNewOrderTab()
+end
+
+function ADDirectorScreen:onClickSellNext()
+    if self.cycleIdx == ADConstants.CYCLE.PLANT_ONLY then return end
+    self.sellIdx = wrapIdx(self.sellIdx, 1, 3)
+    if self.cycleIdx == ADConstants.CYCLE.SELL_FROM_SILO and self.sellIdx == ADConstants.SELL.STORE_ONLY then
+        self.sellIdx = wrapIdx(self.sellIdx, 1, 3)
+    end
+    self:refreshNewOrderTab()
+end
+
 function ADDirectorScreen:onClickWorkerPrev() self.workerIdx = wrapIdx(self.workerIdx, -1, #self.workerOptions); self:refreshNewOrderTab() end
 function ADDirectorScreen:onClickWorkerNext() self.workerIdx = wrapIdx(self.workerIdx, 1, #self.workerOptions); self:refreshNewOrderTab() end
-function ADDirectorScreen:onClickRepeatToggle() self.autoRepeat = not self.autoRepeat; self:refreshNewOrderTab() end
+
+function ADDirectorScreen:onClickRepeatToggle()
+    if self.cycleIdx ~= ADConstants.CYCLE.FULL_CYCLE then return end
+    self.autoRepeat = not self.autoRepeat
+    self:refreshNewOrderTab()
+end
 
 function ADDirectorScreen:onClickCreateOrder()
     local farmId = ADUtils.getLocalFarmId()
     local fieldId = 0
+    local crop = self.crops[self.cropIdx]
+    local cropName = crop ~= nil and crop.name or "WHEAT"
+    local cropTitle = crop ~= nil and crop.title or cropName
+
     if self.cycleIdx ~= ADConstants.CYCLE.SELL_FROM_SILO then
         if #self.fields == 0 then
             self:showFeedback(ADUtils.getText("ad_msg_no_fields"))
             return
         end
-        fieldId = self.fields[self.fieldIdx].fieldId
+        local selField = self.fields[self.fieldIdx]
+        fieldId = selField.fieldId
+        if self.cycleIdx == ADConstants.CYCLE.HARVEST_ONLY then
+            if selField.status ~= nil and selField.status.hasCrop and selField.status.cropName ~= nil then
+                cropName = string.upper(selField.status.cropName)
+                cropTitle = selField.status.cropTitle
+            else
+                self:showFeedback(ADUtils.getText("ad_msg_field_empty"))
+                return
+            end
+        end
     end
-    local crop = self.crops[self.cropIdx]
+
+    local sellStrategy = self.sellIdx
+    if self.cycleIdx == ADConstants.CYCLE.SELL_FROM_SILO and sellStrategy == ADConstants.SELL.STORE_ONLY then
+        sellStrategy = ADConstants.SELL.SELL_NOW
+    end
+    local autoRepeat = (self.cycleIdx == ADConstants.CYCLE.FULL_CYCLE) and self.autoRepeat or false
     local worker = self.workerOptions[self.workerIdx] or "AUTO"
-    local order, err = ADCreateOrderEvent.send(farmId, fieldId, crop.name, self.cycleIdx, self.sellIdx, worker, self.autoRepeat)
+
+    local order, err = ADCreateOrderEvent.send(farmId, fieldId, cropName, self.cycleIdx, sellStrategy, worker, autoRepeat)
     if err ~= nil then
         self:showFeedback(ADUtils.getText("ad_msg_" .. err, err))
     else
         local label = fieldId > 0 and string.format("Campo %d", fieldId) or "Silo"
         if order ~= nil then
-            self:showFeedback(ADUtils.formatText("ad_msg_order_created", order.id, label, crop.title))
+            self:showFeedback(ADUtils.formatText("ad_msg_order_created", order.id, label, cropTitle))
         else
-            self:showFeedback(ADUtils.formatText("ad_msg_order_sent", label, crop.title))
+            self:showFeedback(ADUtils.formatText("ad_msg_order_sent", label, cropTitle))
         end
         self:switchTab(2)
     end

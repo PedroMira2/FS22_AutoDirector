@@ -57,9 +57,9 @@
         <e k="ad_bool_no" v="No" />
         <e k="ad_auto_worker" v="Automatic" />
 
-        <e k="ad_cycle_FULL_CYCLE" v="Full Cycle (Prepare -&gt; Sell)" />
+        <e k="ad_cycle_FULL_CYCLE" v="Full Cycle (Prep -&gt; Harvest)" />
         <e k="ad_cycle_PLANT_ONLY" v="Plant and Fertilize Only" />
-        <e k="ad_cycle_HARVEST_ONLY" v="Harvest and Deliver Only" />
+        <e k="ad_cycle_HARVEST_ONLY" v="Harvest Only" />
         <e k="ad_cycle_SELL_FROM_SILO" v="Sell Existing Silo Stock" />
 
         <e k="ad_sell_SELL_NOW" v="Sell Immediately (Best Station)" />
@@ -103,6 +103,15 @@
         <e k="ad_msg_no_money" v="Insufficient funds to purchase supplies." />
         <e k="ad_msg_no_machine" v="No idle compatible machine found (enable Contractor or free a vehicle)." />
         <e k="ad_msg_no_trailer" v="No idle trailer found for delivery (Realistic mode)." />
+        <e k="ad_msg_ai_failed" v="Failed to start AI (%s): %s" />
+        <e k="ad_msg_ai_stopped" v="AI stopped early (%s). Check the machine and field." />
+        <e k="ad_msg_going_to_impl" v="Driving to implement: %s" />
+        <e k="ad_msg_attached_impl" v="Attached: %s" />
+        <e k="ad_msg_fert_skipped" v="Fert. skipped (no equipment)" />
+        <e k="ad_msg_na_silo" v="N/A (uses farm silo)" />
+        <e k="ad_msg_na_no_harvest" v="N/A (no harvest)" />
+        <e k="ad_msg_na_only_full" v="N/A (Full Cycle only)" />
+        <e k="ad_msg_detected_crop" v="%s (in field)" />
         <e k="ad_msg_sold" v="%s sold %d L of %s at %s (+$%d)." />
         <e k="ad_msg_stored" v="%s stored %d L of %s in the farm silo." />
         <e k="ad_hud_header" v="Auto Director" />

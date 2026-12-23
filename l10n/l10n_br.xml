@@ -57,9 +57,9 @@
         <e k="ad_bool_no" v="Não" />
         <e k="ad_auto_worker" v="Automático" />
 
-        <e k="ad_cycle_FULL_CYCLE" v="Ciclo Completo (Preparar -&gt; Vender)" />
-        <e k="ad_cycle_PLANT_ONLY" v="Apenas Plantar e Fertilizar" />
-        <e k="ad_cycle_HARVEST_ONLY" v="Apenas Colher e Entregar" />
+        <e k="ad_cycle_FULL_CYCLE" v="Ciclo Completo (Preparo -&gt; Colheita)" />
+        <e k="ad_cycle_PLANT_ONLY" v="Somente Plantar e Fertilizar" />
+        <e k="ad_cycle_HARVEST_ONLY" v="Somente Colher" />
         <e k="ad_cycle_SELL_FROM_SILO" v="Vender Estoque do Silo" />
 
         <e k="ad_sell_SELL_NOW" v="Vender Agora (Melhor Ponto)" />
@@ -103,6 +103,15 @@
         <e k="ad_msg_no_money" v="Saldo insuficiente para comprar insumos." />
         <e k="ad_msg_no_machine" v="Nenhuma máquina compatível ociosa (ative Empreiteiro ou libere um veículo)." />
         <e k="ad_msg_no_trailer" v="Nenhuma carreta ociosa encontrada para entrega (modo Realista)." />
+        <e k="ad_msg_ai_failed" v="Falha ao iniciar IA (%s): %s" />
+        <e k="ad_msg_ai_stopped" v="IA parou antes de concluir (%s). Verifique a máquina e o campo." />
+        <e k="ad_msg_going_to_impl" v="Indo buscar implemento: %s" />
+        <e k="ad_msg_attached_impl" v="Acoplado: %s" />
+        <e k="ad_msg_fert_skipped" v="Fert. pulada (sem equipamento)" />
+        <e k="ad_msg_na_silo" v="N/A (usa o silo da fazenda)" />
+        <e k="ad_msg_na_no_harvest" v="N/A (sem colheita)" />
+        <e k="ad_msg_na_only_full" v="N/A (só Ciclo Completo)" />
+        <e k="ad_msg_detected_crop" v="%s (no campo)" />
         <e k="ad_msg_sold" v="%s vendeu %d L de %s em %s (+R$ %d)." />
         <e k="ad_msg_stored" v="%s armazenou %d L de %s no silo da fazenda." />
         <e k="ad_hud_header" v="Diretor Autônomo" />
