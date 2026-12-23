@@ -1,11 +1,8 @@
 <?xml version="1.0" encoding="utf-8" standalone="no" ?>
 <GUI onOpen="onOpen" onClose="onClose" onCreate="onCreate">
-    <!-- Semi-transparent backdrop -->
     <GuiElement type="bitmap" profile="adOverlayBg" />
 
-    <!-- Main Dashboard Window -->
     <GuiElement type="bitmap" profile="adWindowBg">
-        <!-- Header -->
         <GuiElement type="bitmap" profile="adHeaderBar">
             <GuiElement type="text" profile="adTitleText" text="$l10n_ad_title" />
             <GuiElement type="text" profile="adSubtitleText" text="$l10n_ad_subtitle" />
@@ -13,16 +10,49 @@
         </GuiElement>
         <GuiElement type="bitmap" profile="adGoldLine" />
 
-        <!-- 4-Tab Navigation -->
-        <GuiElement type="button" id="tabBtnNew" profile="adTabButton" position="32px -108px" text="$l10n_ad_tab_new" onClick="onClickTabNew" />
-        <GuiElement type="button" id="tabBtnOrders" profile="adTabButton" position="306px -108px" text="$l10n_ad_tab_orders" onClick="onClickTabOrders" />
-        <GuiElement type="button" id="tabBtnFleet" profile="adTabButton" position="580px -108px" text="$l10n_ad_tab_fleet" onClick="onClickTabFleet" />
-        <GuiElement type="button" id="tabBtnSettings" profile="adTabButton" position="854px -108px" text="$l10n_ad_tab_settings" onClick="onClickTabSettings" />
+        <!-- 7-Tab Navigation (150px x 7 + 7px x 6 = 1092px centered in 1096px) -->
+        <GuiElement type="button" id="tabBtnAuto" profile="adTabButton" position="32px -106px" text="$l10n_ad_tab_auto" onClick="onClickTabAuto" />
+        <GuiElement type="button" id="tabBtnNew" profile="adTabButton" position="189px -106px" text="$l10n_ad_tab_new" onClick="onClickTabNew" />
+        <GuiElement type="button" id="tabBtnOrders" profile="adTabButton" position="346px -106px" text="$l10n_ad_tab_orders" onClick="onClickTabOrders" />
+        <GuiElement type="button" id="tabBtnFleet" profile="adTabButton" position="503px -106px" text="$l10n_ad_tab_fleet" onClick="onClickTabFleet" />
+        <GuiElement type="button" id="tabBtnFinance" profile="adTabButton" position="660px -106px" text="$l10n_ad_tab_finance" onClick="onClickTabFinance" />
+        <GuiElement type="button" id="tabBtnAdmin" profile="adTabButton" position="817px -106px" text="$l10n_ad_tab_admin" onClick="onClickTabAdmin" />
+        <GuiElement type="button" id="tabBtnSettings" profile="adTabButton" position="974px -106px" text="$l10n_ad_tab_settings" onClick="onClickTabSettings" />
 
         <!-- ================================================================ -->
-        <!-- TAB 1: NEW ORDER                                                 -->
+        <!-- TAB 0: AUTO (CASEIRO AUTÔNOMO & CONSTRUIR FAZENDA COMPLETA)      -->
         <!-- ================================================================ -->
-        <GuiElement type="empty" id="panelNew" position="32px -174px" size="1096px 588px">
+        <GuiElement type="empty" id="panelAuto" position="32px -170px" size="1096px 594px">
+            <GuiElement type="bitmap" profile="adOrderRowBg" position="0px -12px" size="1096px 176px">
+                <GuiElement type="text" profile="adSectionHeader" position="24px -18px" size="1048px 30px" text="$l10n_ad_auto_hero_title" />
+                <GuiElement type="text" profile="adBodyText" position="24px -52px" size="1048px 34px" text="$l10n_ad_auto_hero_desc" />
+                <GuiElement type="button" profile="adPrimaryButton" position="24px -102px" size="460px 56px" text="$l10n_ad_btn_build_farm" onClick="onClickBuildCompleteFarm" />
+                <GuiElement type="button" id="btnToggleCaseiro" profile="adSecondaryButton" position="506px -102px" size="320px 56px" text="$l10n_ad_btn_toggle_caseiro" onClick="onClickToggleCaseiro" />
+                <GuiElement type="text" id="txtCaseiroStatus" profile="adOrderTitle" position="844px -114px" size="230px 32px" text="" />
+            </GuiElement>
+
+            <GuiElement type="bitmap" profile="adCardBg" position="0px -210px" size="536px 250px">
+                <GuiElement type="text" profile="adSectionHeader" position="20px -16px" text="$l10n_ad_auto_goal_title" />
+                <GuiElement type="button" profile="adSecondaryButton" position="20px -58px" size="496px 46px" text="$l10n_ad_goal_BALANCED" onClick="onClickGoalBalanced" />
+                <GuiElement type="button" profile="adSecondaryButton" position="20px -116px" size="496px 46px" text="$l10n_ad_goal_PROFIT" onClick="onClickGoalProfit" />
+                <GuiElement type="button" profile="adSecondaryButton" position="20px -174px" size="496px 46px" text="$l10n_ad_goal_EXPAND" onClick="onClickGoalExpand" />
+            </GuiElement>
+
+            <GuiElement type="bitmap" profile="adCardBg" position="560px -210px" size="536px 250px">
+                <GuiElement type="text" profile="adSectionHeader" position="20px -16px" text="$l10n_ad_auto_summary_title" />
+                <GuiElement type="text" id="txtAutoSummary1" profile="adBodyText" position="20px -58px" size="496px 32px" text="" />
+                <GuiElement type="text" id="txtAutoSummary2" profile="adBodyText" position="20px -100px" size="496px 32px" text="" />
+                <GuiElement type="text" id="txtAutoSummary3" profile="adBodyText" position="20px -142px" size="496px 32px" text="" />
+                <GuiElement type="text" id="txtAutoSummary4" profile="adOrderFinance" position="20px -186px" size="496px 32px" text="" />
+            </GuiElement>
+
+            <GuiElement type="text" id="txtAutoFeedback" profile="adInfoText" position="10px -492px" size="1076px 40px" text="" />
+        </GuiElement>
+
+        <!-- ================================================================ -->
+        <!-- TAB 1: NEW ORDER + 1-CLICK TEMPLATES                             -->
+        <!-- ================================================================ -->
+        <GuiElement type="empty" id="panelNew" position="32px -170px" size="1096px 594px">
             <GuiElement type="text" profile="adLabel" position="10px -8px" text="$l10n_ad_label_field" />
             <GuiElement type="button" profile="adArrowButton" position="450px -6px" text="&lt;" onClick="onClickFieldPrev" />
             <GuiElement type="bitmap" profile="adValueBox" position="504px -6px">
@@ -30,89 +60,101 @@
             </GuiElement>
             <GuiElement type="button" profile="adArrowButton" position="974px -6px" text="&gt;" onClick="onClickFieldNext" />
 
-            <GuiElement type="text" id="txtFieldStatus" profile="adInfoText" position="10px -48px" text="" />
+            <GuiElement type="text" id="txtFieldStatus" profile="adInfoText" position="10px -46px" text="" />
 
-            <GuiElement type="text" profile="adLabel" position="10px -90px" text="$l10n_ad_label_crop" />
-            <GuiElement type="button" profile="adArrowButton" position="450px -88px" text="&lt;" onClick="onClickCropPrev" />
-            <GuiElement type="bitmap" profile="adValueBox" position="504px -88px">
+            <GuiElement type="text" profile="adLabel" position="10px -86px" text="$l10n_ad_label_crop" />
+            <GuiElement type="button" profile="adArrowButton" position="450px -84px" text="&lt;" onClick="onClickCropPrev" />
+            <GuiElement type="bitmap" profile="adValueBox" position="504px -84px">
                 <GuiElement type="text" id="valCrop" profile="adValueText" text="-" />
             </GuiElement>
-            <GuiElement type="button" profile="adArrowButton" position="974px -88px" text="&gt;" onClick="onClickCropNext" />
+            <GuiElement type="button" profile="adArrowButton" position="974px -84px" text="&gt;" onClick="onClickCropNext" />
 
-            <GuiElement type="text" profile="adLabel" position="10px -142px" text="$l10n_ad_label_cycle" />
-            <GuiElement type="button" profile="adArrowButton" position="450px -140px" text="&lt;" onClick="onClickCyclePrev" />
-            <GuiElement type="bitmap" profile="adValueBox" position="504px -140px">
+            <GuiElement type="text" profile="adLabel" position="10px -134px" text="$l10n_ad_label_cycle" />
+            <GuiElement type="button" profile="adArrowButton" position="450px -132px" text="&lt;" onClick="onClickCyclePrev" />
+            <GuiElement type="bitmap" profile="adValueBox" position="504px -132px">
                 <GuiElement type="text" id="valCycle" profile="adValueText" text="-" />
             </GuiElement>
-            <GuiElement type="button" profile="adArrowButton" position="974px -140px" text="&gt;" onClick="onClickCycleNext" />
+            <GuiElement type="button" profile="adArrowButton" position="974px -132px" text="&gt;" onClick="onClickCycleNext" />
 
-            <GuiElement type="text" profile="adLabel" position="10px -194px" text="$l10n_ad_label_sell" />
-            <GuiElement type="button" profile="adArrowButton" position="450px -192px" text="&lt;" onClick="onClickSellPrev" />
-            <GuiElement type="bitmap" profile="adValueBox" position="504px -192px">
+            <GuiElement type="text" profile="adLabel" position="10px -182px" text="$l10n_ad_label_sell" />
+            <GuiElement type="button" profile="adArrowButton" position="450px -180px" text="&lt;" onClick="onClickSellPrev" />
+            <GuiElement type="bitmap" profile="adValueBox" position="504px -180px">
                 <GuiElement type="text" id="valSell" profile="adValueText" text="-" />
             </GuiElement>
-            <GuiElement type="button" profile="adArrowButton" position="974px -192px" text="&gt;" onClick="onClickSellNext" />
+            <GuiElement type="button" profile="adArrowButton" position="974px -180px" text="&gt;" onClick="onClickSellNext" />
 
-            <GuiElement type="text" profile="adLabel" position="10px -246px" text="$l10n_ad_label_worker" />
-            <GuiElement type="button" profile="adArrowButton" position="450px -244px" text="&lt;" onClick="onClickWorkerPrev" />
-            <GuiElement type="bitmap" profile="adValueBox" position="504px -244px">
+            <GuiElement type="text" profile="adLabel" position="10px -230px" text="$l10n_ad_label_worker" />
+            <GuiElement type="button" profile="adArrowButton" position="450px -228px" text="&lt;" onClick="onClickWorkerPrev" />
+            <GuiElement type="bitmap" profile="adValueBox" position="504px -228px">
                 <GuiElement type="text" id="valWorker" profile="adValueText" text="-" />
             </GuiElement>
-            <GuiElement type="button" profile="adArrowButton" position="974px -244px" text="&gt;" onClick="onClickWorkerNext" />
+            <GuiElement type="button" profile="adArrowButton" position="974px -228px" text="&gt;" onClick="onClickWorkerNext" />
 
-            <GuiElement type="text" profile="adLabel" position="10px -298px" text="$l10n_ad_label_repeat" />
-            <GuiElement type="button" profile="adArrowButton" position="450px -296px" text="&lt;" onClick="onClickRepeatToggle" />
-            <GuiElement type="bitmap" profile="adValueBox" position="504px -296px">
+            <GuiElement type="text" profile="adLabel" position="10px -278px" text="$l10n_ad_label_repeat" />
+            <GuiElement type="button" profile="adArrowButton" position="450px -276px" text="&lt;" onClick="onClickRepeatToggle" />
+            <GuiElement type="bitmap" profile="adValueBox" position="504px -276px">
                 <GuiElement type="text" id="valRepeat" profile="adValueText" text="-" />
             </GuiElement>
-            <GuiElement type="button" profile="adArrowButton" position="974px -296px" text="&gt;" onClick="onClickRepeatToggle" />
+            <GuiElement type="button" profile="adArrowButton" position="974px -276px" text="&gt;" onClick="onClickRepeatToggle" />
 
-            <!-- Live Economics & Season Preview Card -->
-            <GuiElement type="bitmap" profile="adOrderRowBg" position="0px -356px" size="1096px 88px">
-                <GuiElement type="text" id="txtOrderPreview1" profile="adOrderDetail" position="18px -12px" size="1060px 26px" text="" />
-                <GuiElement type="text" id="txtOrderPreview2" profile="adOrderFinance" position="18px -44px" size="1060px 26px" text="" />
+            <!-- Live Preview -->
+            <GuiElement type="bitmap" profile="adOrderRowBg" position="0px -330px" size="1096px 76px">
+                <GuiElement type="text" id="txtOrderPreview1" profile="adOrderDetail" position="18px -12px" size="1060px 24px" text="" />
+                <GuiElement type="text" id="txtOrderPreview2" profile="adOrderFinance" position="18px -42px" size="1060px 24px" text="" />
             </GuiElement>
 
-            <GuiElement type="text" id="txtFeedback" profile="adInfoText" position="10px -496px" size="750px 36px" text="" />
-            <GuiElement type="button" profile="adPrimaryButton" position="780px -488px" size="280px 54px" text="$l10n_ad_btn_create" onClick="onClickCreateOrder" />
+            <!-- 1-Click Templates -->
+            <GuiElement type="text" profile="adSectionHeader" position="10px -424px" text="$l10n_ad_templates_title" />
+            <GuiElement type="button" profile="adSecondaryButton" position="10px -456px" size="184px 38px" text="$l10n_ad_btn_save_template" onClick="onClickSaveTemplate" />
+            <GuiElement type="button" id="btnTpl1" profile="adSecondaryButton" position="206px -456px" size="212px 38px" text="-" onClick="onClickApplyTpl1" />
+            <GuiElement type="button" id="btnTpl2" profile="adSecondaryButton" position="428px -456px" size="212px 38px" text="-" onClick="onClickApplyTpl2" />
+            <GuiElement type="button" id="btnTpl3" profile="adSecondaryButton" position="650px -456px" size="212px 38px" text="-" onClick="onClickApplyTpl3" />
+            <GuiElement type="button" id="btnTpl4" profile="adSecondaryButton" position="872px -456px" size="212px 38px" text="-" onClick="onClickApplyTpl4" />
+
+            <GuiElement type="text" id="txtFeedback" profile="adInfoText" position="10px -524px" size="750px 36px" text="" />
+            <GuiElement type="button" profile="adPrimaryButton" position="780px -516px" size="280px 52px" text="$l10n_ad_btn_create" onClick="onClickCreateOrder" />
         </GuiElement>
 
         <!-- ================================================================ -->
-        <!-- TAB 2: ACTIVE ORDERS                                             -->
+        <!-- TAB 2: ACTIVE ORDERS (+ QUICK TELEPORT)                          -->
         <!-- ================================================================ -->
-        <GuiElement type="empty" id="panelOrders" position="32px -174px" size="1096px 588px">
+        <GuiElement type="empty" id="panelOrders" position="32px -170px" size="1096px 594px">
             <GuiElement type="text" id="txtNoOrders" profile="adInfoText" position="10px -180px" size="1076px 40px" textAlignment="center" text="$l10n_ad_msg_no_orders" />
 
             <GuiElement type="bitmap" id="orderRow1" profile="adOrderRowBg" position="0px -8px">
-                <GuiElement type="text" id="orderTitle1" profile="adOrderTitle" text="" />
-                <GuiElement type="text" id="orderDetail1" profile="adOrderDetail" text="" />
-                <GuiElement type="text" id="orderFinance1" profile="adOrderFinance" text="" />
-                <GuiElement type="button" id="orderPause1" profile="adSecondaryButton" position="820px -28px" text="$l10n_ad_btn_pause" onClick="onClickOrderPause1" />
-                <GuiElement type="button" id="orderCancel1" profile="adDangerButton" position="948px -28px" text="$l10n_ad_btn_cancel" onClick="onClickOrderCancel1" />
+                <GuiElement type="text" id="orderTitle1" profile="adOrderTitle" size="690px 26px" text="" />
+                <GuiElement type="text" id="orderDetail1" profile="adOrderDetail" size="690px 24px" text="" />
+                <GuiElement type="text" id="orderFinance1" profile="adOrderFinance" size="690px 22px" text="" />
+                <GuiElement type="button" id="orderTp1" profile="adSecondaryButton" position="726px -28px" size="96px 38px" text="$l10n_ad_btn_teleport" onClick="onClickOrderTp1" />
+                <GuiElement type="button" id="orderPause1" profile="adSecondaryButton" position="832px -28px" size="116px 38px" text="$l10n_ad_btn_pause" onClick="onClickOrderPause1" />
+                <GuiElement type="button" id="orderCancel1" profile="adDangerButton" position="958px -28px" size="116px 38px" text="$l10n_ad_btn_cancel" onClick="onClickOrderCancel1" />
             </GuiElement>
 
             <GuiElement type="bitmap" id="orderRow2" profile="adOrderRowBg" position="0px -118px">
-                <GuiElement type="text" id="orderTitle2" profile="adOrderTitle" text="" />
-                <GuiElement type="text" id="orderDetail2" profile="adOrderDetail" text="" />
-                <GuiElement type="text" id="orderFinance2" profile="adOrderFinance" text="" />
-                <GuiElement type="button" id="orderPause2" profile="adSecondaryButton" position="820px -28px" text="$l10n_ad_btn_pause" onClick="onClickOrderPause2" />
-                <GuiElement type="button" id="orderCancel2" profile="adDangerButton" position="948px -28px" text="$l10n_ad_btn_cancel" onClick="onClickOrderCancel2" />
+                <GuiElement type="text" id="orderTitle2" profile="adOrderTitle" size="690px 26px" text="" />
+                <GuiElement type="text" id="orderDetail2" profile="adOrderDetail" size="690px 24px" text="" />
+                <GuiElement type="text" id="orderFinance2" profile="adOrderFinance" size="690px 22px" text="" />
+                <GuiElement type="button" id="orderTp2" profile="adSecondaryButton" position="726px -28px" size="96px 38px" text="$l10n_ad_btn_teleport" onClick="onClickOrderTp2" />
+                <GuiElement type="button" id="orderPause2" profile="adSecondaryButton" position="832px -28px" size="116px 38px" text="$l10n_ad_btn_pause" onClick="onClickOrderPause2" />
+                <GuiElement type="button" id="orderCancel2" profile="adDangerButton" position="958px -28px" size="116px 38px" text="$l10n_ad_btn_cancel" onClick="onClickOrderCancel2" />
             </GuiElement>
 
             <GuiElement type="bitmap" id="orderRow3" profile="adOrderRowBg" position="0px -228px">
-                <GuiElement type="text" id="orderTitle3" profile="adOrderTitle" text="" />
-                <GuiElement type="text" id="orderDetail3" profile="adOrderDetail" text="" />
-                <GuiElement type="text" id="orderFinance3" profile="adOrderFinance" text="" />
-                <GuiElement type="button" id="orderPause3" profile="adSecondaryButton" position="820px -28px" text="$l10n_ad_btn_pause" onClick="onClickOrderPause3" />
-                <GuiElement type="button" id="orderCancel3" profile="adDangerButton" position="948px -28px" text="$l10n_ad_btn_cancel" onClick="onClickOrderCancel3" />
+                <GuiElement type="text" id="orderTitle3" profile="adOrderTitle" size="690px 26px" text="" />
+                <GuiElement type="text" id="orderDetail3" profile="adOrderDetail" size="690px 24px" text="" />
+                <GuiElement type="text" id="orderFinance3" profile="adOrderFinance" size="690px 22px" text="" />
+                <GuiElement type="button" id="orderTp3" profile="adSecondaryButton" position="726px -28px" size="96px 38px" text="$l10n_ad_btn_teleport" onClick="onClickOrderTp3" />
+                <GuiElement type="button" id="orderPause3" profile="adSecondaryButton" position="832px -28px" size="116px 38px" text="$l10n_ad_btn_pause" onClick="onClickOrderPause3" />
+                <GuiElement type="button" id="orderCancel3" profile="adDangerButton" position="958px -28px" size="116px 38px" text="$l10n_ad_btn_cancel" onClick="onClickOrderCancel3" />
             </GuiElement>
 
             <GuiElement type="bitmap" id="orderRow4" profile="adOrderRowBg" position="0px -338px">
-                <GuiElement type="text" id="orderTitle4" profile="adOrderTitle" text="" />
-                <GuiElement type="text" id="orderDetail4" profile="adOrderDetail" text="" />
-                <GuiElement type="text" id="orderFinance4" profile="adOrderFinance" text="" />
-                <GuiElement type="button" id="orderPause4" profile="adSecondaryButton" position="820px -28px" text="$l10n_ad_btn_pause" onClick="onClickOrderPause4" />
-                <GuiElement type="button" id="orderCancel4" profile="adDangerButton" position="948px -28px" text="$l10n_ad_btn_cancel" onClick="onClickOrderCancel4" />
+                <GuiElement type="text" id="orderTitle4" profile="adOrderTitle" size="690px 26px" text="" />
+                <GuiElement type="text" id="orderDetail4" profile="adOrderDetail" size="690px 24px" text="" />
+                <GuiElement type="text" id="orderFinance4" profile="adOrderFinance" size="690px 22px" text="" />
+                <GuiElement type="button" id="orderTp4" profile="adSecondaryButton" position="726px -28px" size="96px 38px" text="$l10n_ad_btn_teleport" onClick="onClickOrderTp4" />
+                <GuiElement type="button" id="orderPause4" profile="adSecondaryButton" position="832px -28px" size="116px 38px" text="$l10n_ad_btn_pause" onClick="onClickOrderPause4" />
+                <GuiElement type="button" id="orderCancel4" profile="adDangerButton" position="958px -28px" size="116px 38px" text="$l10n_ad_btn_cancel" onClick="onClickOrderCancel4" />
             </GuiElement>
 
             <GuiElement type="button" profile="adSecondaryButton" position="0px -484px" size="126px 42px" text="$l10n_ad_btn_prev_page" onClick="onClickOrdersPrevPage" />
@@ -125,113 +167,206 @@
         </GuiElement>
 
         <!-- ================================================================ -->
-        <!-- TAB 3: FLEET & FINANCE                                           -->
+        <!-- TAB 3: FLEET, CHAUFFEUR, FOLLOW-ME & WORKER RANKING              -->
         <!-- ================================================================ -->
-        <GuiElement type="empty" id="panelFleet" position="32px -174px" size="1096px 588px">
-            <GuiElement type="bitmap" profile="adCardBg" position="0px -8px" size="536px 350px">
+        <GuiElement type="empty" id="panelFleet" position="32px -170px" size="1096px 594px">
+            <GuiElement type="bitmap" profile="adCardBg" position="0px -8px" size="536px 300px">
                 <GuiElement type="text" profile="adSectionHeader" position="18px -14px" text="$l10n_ad_fleet_section_machines" />
-                <GuiElement type="text" id="txtFleetPrep" profile="adBodyText" position="18px -52px" text="" />
-                <GuiElement type="text" id="txtFleetPlant" profile="adBodyText" position="18px -98px" text="" />
-                <GuiElement type="text" id="txtFleetFert" profile="adBodyText" position="18px -144px" text="" />
-                <GuiElement type="text" id="txtFleetWeed" profile="adBodyText" position="18px -190px" text="" />
-                <GuiElement type="text" id="txtFleetHarvest" profile="adBodyText" position="18px -236px" text="" />
-                <GuiElement type="text" id="txtFleetTrailer" profile="adBodyText" position="18px -282px" text="" />
+                <GuiElement type="text" id="txtFleetPrep" profile="adBodyText" position="18px -50px" text="" />
+                <GuiElement type="text" id="txtFleetPlant" profile="adBodyText" position="18px -90px" text="" />
+                <GuiElement type="text" id="txtFleetFert" profile="adBodyText" position="18px -130px" text="" />
+                <GuiElement type="text" id="txtFleetWeed" profile="adBodyText" position="18px -170px" text="" />
+                <GuiElement type="text" id="txtFleetHarvest" profile="adBodyText" position="18px -210px" text="" />
+                <GuiElement type="text" id="txtFleetTrailer" profile="adBodyText" position="18px -250px" text="" />
             </GuiElement>
 
-            <GuiElement type="bitmap" profile="adCardBg" position="560px -8px" size="536px 350px">
-                <GuiElement type="text" profile="adSectionHeader" position="18px -14px" text="$l10n_ad_fleet_section_market" />
-                <GuiElement type="text" id="txtMarket1" profile="adBodyText" position="18px -52px" text="" />
-                <GuiElement type="text" id="txtMarket2" profile="adBodyText" position="18px -98px" text="" />
-                <GuiElement type="text" id="txtMarket3" profile="adBodyText" position="18px -144px" text="" />
-                <GuiElement type="text" id="txtMarket4" profile="adBodyText" position="18px -190px" text="" />
-                <GuiElement type="text" id="txtMarket5" profile="adBodyText" position="18px -236px" text="" />
-                <GuiElement type="text" id="txtMarket6" profile="adBodyText" position="18px -282px" text="" />
+            <GuiElement type="bitmap" profile="adCardBg" position="560px -8px" size="536px 300px">
+                <GuiElement type="text" profile="adSectionHeader" position="18px -14px" text="$l10n_ad_ranking_title" />
+                <GuiElement type="text" id="txtRank1" profile="adBodyText" position="18px -54px" text="" />
+                <GuiElement type="text" id="txtRank2" profile="adBodyText" position="18px -98px" text="" />
+                <GuiElement type="text" id="txtRank3" profile="adBodyText" position="18px -142px" text="" />
+                <GuiElement type="text" id="txtRank4" profile="adBodyText" position="18px -186px" text="" />
+                <GuiElement type="text" id="txtRank5" profile="adBodyText" position="18px -230px" text="" />
             </GuiElement>
 
-            <GuiElement type="bitmap" profile="adOrderRowBg" position="0px -374px" size="1096px 168px">
-                <GuiElement type="text" profile="adSectionHeader" position="18px -12px" text="$l10n_ad_fleet_section_finance" />
-                <GuiElement type="text" id="txtFinanceLine1" profile="adOrderTitle" position="18px -48px" size="1060px 28px" text="" />
-                <GuiElement type="text" id="txtFinanceLine2" profile="adOrderFinance" position="18px -84px" size="1060px 28px" text="" />
-                <GuiElement type="text" id="txtHusbandrySummary" profile="adOrderDetail" position="18px -120px" size="1060px 28px" text="" />
+            <!-- Chauffeur / Convoy / Park / Speed Controls -->
+            <GuiElement type="bitmap" profile="adOrderRowBg" position="0px -326px" size="1096px 218px">
+                <GuiElement type="text" profile="adSectionHeader" position="18px -14px" text="$l10n_ad_fleet_controls_title" />
+                <GuiElement type="button" profile="adPrimaryButton" position="18px -54px" size="250px 44px" text="$l10n_ad_btn_chauffeur_shop" onClick="onClickChauffeurShop" />
+                <GuiElement type="button" profile="adPrimaryButton" position="282px -54px" size="250px 44px" text="$l10n_ad_btn_chauffeur_silo" onClick="onClickChauffeurSilo" />
+                <GuiElement type="button" profile="adSecondaryButton" position="546px -54px" size="260px 44px" text="$l10n_ad_btn_follow_toggle" onClick="onClickFollowToggle" />
+                <GuiElement type="button" profile="adSecondaryButton" position="820px -54px" size="256px 44px" text="$l10n_ad_btn_park_idle" onClick="onClickParkIdle" />
+
+                <GuiElement type="text" profile="adLabel" position="18px -118px" text="$l10n_ad_label_speed" />
+                <GuiElement type="button" profile="adSecondaryButton" position="360px -114px" size="140px 40px" text="18 km/h (Eco)" onClick="onClickSpeed18" />
+                <GuiElement type="button" profile="adSecondaryButton" position="512px -114px" size="140px 40px" text="32 km/h" onClick="onClickSpeed32" />
+                <GuiElement type="button" profile="adSecondaryButton" position="664px -114px" size="140px 40px" text="50 km/h" onClick="onClickSpeed50" />
+                <GuiElement type="text" id="txtFleetFeedback" profile="adInfoText" position="18px -172px" size="1060px 28px" text="" />
             </GuiElement>
         </GuiElement>
 
         <!-- ================================================================ -->
-        <!-- TAB 4: FARM SETTINGS (10 options, 44px rows)                     -->
+        <!-- TAB 4: FINANCE, MARKET, LOAN, AUTO-EXPAND & PRODUCTIONS          -->
         <!-- ================================================================ -->
-        <GuiElement type="empty" id="panelSettings" position="32px -174px" size="1096px 588px">
-            <GuiElement type="text" profile="adLabel" position="10px -8px" text="$l10n_ad_label_logistics_mode" />
-            <GuiElement type="button" profile="adArrowButton" position="480px -6px" text="&lt;" onClick="onClickModePrev" />
-            <GuiElement type="bitmap" profile="adValueBox" position="534px -6px">
-                <GuiElement type="text" id="valMode" profile="adValueText" text="-" />
+        <GuiElement type="empty" id="panelFinance" position="32px -170px" size="1096px 594px">
+            <GuiElement type="bitmap" profile="adCardBg" position="0px -8px" size="536px 320px">
+                <GuiElement type="text" profile="adSectionHeader" position="18px -14px" text="$l10n_ad_fleet_section_market" />
+                <GuiElement type="text" id="txtMarket1" profile="adBodyText" position="18px -50px" text="" />
+                <GuiElement type="text" id="txtMarket2" profile="adBodyText" position="18px -92px" text="" />
+                <GuiElement type="text" id="txtMarket3" profile="adBodyText" position="18px -134px" text="" />
+                <GuiElement type="text" id="txtMarket4" profile="adBodyText" position="18px -176px" text="" />
+                <GuiElement type="text" id="txtMarket5" profile="adBodyText" position="18px -218px" text="" />
+                <GuiElement type="text" id="txtMarket6" profile="adBodyText" position="18px -260px" text="" />
             </GuiElement>
-            <GuiElement type="button" profile="adArrowButton" position="1004px -6px" text="&gt;" onClick="onClickModeNext" />
 
-            <GuiElement type="text" profile="adLabel" position="10px -52px" text="$l10n_ad_label_max_workers" />
-            <GuiElement type="button" profile="adArrowButton" position="480px -50px" text="&lt;" onClick="onClickMaxWorkersPrev" />
-            <GuiElement type="bitmap" profile="adValueBox" position="534px -50px">
-                <GuiElement type="text" id="valMaxWorkers" profile="adValueText" text="6" />
+            <GuiElement type="bitmap" profile="adCardBg" position="560px -8px" size="536px 320px">
+                <GuiElement type="text" profile="adSectionHeader" position="18px -14px" text="$l10n_ad_loan_section_title" />
+                <GuiElement type="text" id="txtLoanStatus" profile="adOrderTitle" position="18px -54px" size="500px 30px" text="" />
+                <GuiElement type="button" profile="adPrimaryButton" position="18px -102px" size="240px 42px" text="$l10n_ad_btn_loan_borrow" onClick="onClickLoanBorrow" />
+                <GuiElement type="button" profile="adSecondaryButton" position="272px -102px" size="240px 42px" text="$l10n_ad_btn_loan_repay" onClick="onClickLoanRepay" />
+                <GuiElement type="button" profile="adDangerButton" position="18px -158px" size="494px 40px" text="$l10n_ad_btn_loan_settle" onClick="onClickLoanSettle" />
+                <GuiElement type="button" profile="adSecondaryButton" position="18px -214px" size="240px 42px" text="$l10n_ad_btn_buy_field" onClick="onClickBuyField" />
+                <GuiElement type="button" profile="adSecondaryButton" position="272px -214px" size="240px 42px" text="$l10n_ad_btn_sell_prod" onClick="onClickSellProds" />
+                <GuiElement type="text" id="txtHusbandrySummary" profile="adBodyText" position="18px -270px" size="500px 30px" text="" />
             </GuiElement>
-            <GuiElement type="button" profile="adArrowButton" position="1004px -50px" text="&gt;" onClick="onClickMaxWorkersNext" />
 
-            <GuiElement type="text" profile="adLabel" position="10px -96px" text="$l10n_ad_label_hourly_wage" />
-            <GuiElement type="button" profile="adArrowButton" position="480px -94px" text="&lt;" onClick="onClickWagePrev" />
-            <GuiElement type="bitmap" profile="adValueBox" position="534px -94px">
-                <GuiElement type="text" id="valWage" profile="adValueText" text="1200" />
+            <GuiElement type="bitmap" profile="adOrderRowBg" position="0px -348px" size="1096px 190px">
+                <GuiElement type="text" profile="adSectionHeader" position="18px -14px" text="$l10n_ad_fleet_section_finance" />
+                <GuiElement type="text" id="txtFinanceLine1" profile="adOrderTitle" position="18px -54px" size="1060px 30px" text="" />
+                <GuiElement type="text" id="txtFinanceLine2" profile="adOrderFinance" position="18px -94px" size="1060px 30px" text="" />
+                <GuiElement type="text" id="txtFinanceLine3" profile="adOrderDetail" position="18px -134px" size="1060px 30px" text="" />
             </GuiElement>
-            <GuiElement type="button" profile="adArrowButton" position="1004px -94px" text="&gt;" onClick="onClickWageNext" />
+        </GuiElement>
 
-            <GuiElement type="text" profile="adLabel" position="10px -140px" text="$l10n_ad_label_freight_pct" />
-            <GuiElement type="button" profile="adArrowButton" position="480px -138px" text="&lt;" onClick="onClickFreightPrev" />
-            <GuiElement type="bitmap" profile="adValueBox" position="534px -138px">
-                <GuiElement type="text" id="valFreight" profile="adValueText" text="5%" />
+        <!-- ================================================================ -->
+        <!-- TAB 5: ADMIN, ACHIEVEMENTS, WEATHER, TIME & AUDIT LOG            -->
+        <!-- ================================================================ -->
+        <GuiElement type="empty" id="panelAdmin" position="32px -170px" size="1096px 594px">
+            <GuiElement type="bitmap" profile="adCardBg" position="0px -8px" size="536px 268px">
+                <GuiElement type="text" profile="adSectionHeader" position="18px -12px" text="$l10n_ad_admin_money_title" />
+                <GuiElement type="button" profile="adPrimaryButton" position="18px -50px" size="156px 44px" text="+10k" onClick="onClickMoneyAdd10k" />
+                <GuiElement type="button" profile="adPrimaryButton" position="188px -50px" size="156px 44px" text="+100k" onClick="onClickMoneyAdd100k" />
+                <GuiElement type="button" profile="adPrimaryButton" position="358px -50px" size="156px 44px" text="+1M" onClick="onClickMoneyAdd1M" />
+                <GuiElement type="button" profile="adDangerButton" position="18px -108px" size="240px 40px" text="-10k" onClick="onClickMoneySub10k" />
+                <GuiElement type="button" profile="adDangerButton" position="274px -108px" size="240px 40px" text="-100k" onClick="onClickMoneySub100k" />
+                <GuiElement type="button" profile="adPrimaryButton" position="18px -172px" size="496px 48px" text="$l10n_ad_btn_unlock_ach" onClick="onClickUnlockAchievements" />
+                <GuiElement type="text" id="txtAdminFeedback" profile="adInfoText" position="18px -228px" size="500px 28px" text="" />
             </GuiElement>
-            <GuiElement type="button" profile="adArrowButton" position="1004px -138px" text="&gt;" onClick="onClickFreightNext" />
 
-            <GuiElement type="text" profile="adLabel" position="10px -184px" text="$l10n_ad_label_contractor" />
-            <GuiElement type="button" profile="adArrowButton" position="480px -182px" text="&lt;" onClick="onClickContractorToggle" />
-            <GuiElement type="bitmap" profile="adValueBox" position="534px -182px">
-                <GuiElement type="text" id="valContractor" profile="adValueText" text="-" />
+            <GuiElement type="bitmap" profile="adCardBg" position="560px -8px" size="536px 268px">
+                <GuiElement type="text" profile="adSectionHeader" position="18px -12px" text="$l10n_ad_admin_world_title" />
+                <GuiElement type="text" id="txtWorldTime" profile="adOrderTitle" position="18px -48px" size="500px 28px" text="" />
+                <GuiElement type="button" profile="adSecondaryButton" position="18px -88px" size="156px 42px" text="+1h" onClick="onClickTimeAdd1h" />
+                <GuiElement type="button" profile="adSecondaryButton" position="188px -88px" size="156px 42px" text="+6h" onClick="onClickTimeAdd6h" />
+                <GuiElement type="button" profile="adSecondaryButton" position="358px -88px" size="156px 42px" text="$l10n_ad_btn_skip_night" onClick="onClickSkipNight" />
+                <GuiElement type="button" profile="adSecondaryButton" position="18px -142px" size="240px 42px" text="$l10n_ad_btn_weather_sun" onClick="onClickWeatherSun" />
+                <GuiElement type="button" profile="adSecondaryButton" position="274px -142px" size="240px 42px" text="$l10n_ad_btn_weather_rain" onClick="onClickWeatherRain" />
+                <GuiElement type="button" profile="adSecondaryButton" position="18px -198px" size="116px 40px" text="1x" onClick="onClickScale1" />
+                <GuiElement type="button" profile="adSecondaryButton" position="144px -198px" size="116px 40px" text="5x" onClick="onClickScale5" />
+                <GuiElement type="button" profile="adSecondaryButton" position="270px -198px" size="116px 40px" text="30x" onClick="onClickScale30" />
+                <GuiElement type="button" profile="adSecondaryButton" position="396px -198px" size="116px 40px" text="120x" onClick="onClickScale120" />
             </GuiElement>
-            <GuiElement type="button" profile="adArrowButton" position="1004px -182px" text="&gt;" onClick="onClickContractorToggle" />
 
-            <GuiElement type="text" profile="adLabel" position="10px -228px" text="$l10n_ad_label_double_fert" />
-            <GuiElement type="button" profile="adArrowButton" position="480px -226px" text="&lt;" onClick="onClickDoubleFertToggle" />
-            <GuiElement type="bitmap" profile="adValueBox" position="534px -226px">
-                <GuiElement type="text" id="valDoubleFert" profile="adValueText" text="-" />
+            <GuiElement type="bitmap" profile="adOrderRowBg" position="0px -292px" size="1096px 260px">
+                <GuiElement type="text" profile="adSectionHeader" position="18px -12px" text="$l10n_ad_audit_title" />
+                <GuiElement type="button" profile="adSecondaryButton" position="860px -10px" size="214px 32px" text="$l10n_ad_btn_clear_alerts" onClick="onClickClearAlerts" />
+                <GuiElement type="text" id="txtAudit1" profile="adBodyText" position="18px -50px" size="1060px 26px" text="" />
+                <GuiElement type="text" id="txtAudit2" profile="adBodyText" position="18px -82px" size="1060px 26px" text="" />
+                <GuiElement type="text" id="txtAudit3" profile="adBodyText" position="18px -114px" size="1060px 26px" text="" />
+                <GuiElement type="text" id="txtAudit4" profile="adBodyText" position="18px -146px" size="1060px 26px" text="" />
+                <GuiElement type="text" id="txtAudit5" profile="adBodyText" position="18px -178px" size="1060px 26px" text="" />
+                <GuiElement type="text" id="txtAudit6" profile="adBodyText" position="18px -210px" size="1060px 26px" text="" />
             </GuiElement>
-            <GuiElement type="button" profile="adArrowButton" position="1004px -226px" text="&gt;" onClick="onClickDoubleFertToggle" />
+        </GuiElement>
 
-            <GuiElement type="text" profile="adLabel" position="10px -272px" text="$l10n_ad_label_auto_weed" />
-            <GuiElement type="button" profile="adArrowButton" position="480px -270px" text="&lt;" onClick="onClickAutoWeedToggle" />
-            <GuiElement type="bitmap" profile="adValueBox" position="534px -270px">
-                <GuiElement type="text" id="valAutoWeed" profile="adValueText" text="-" />
-            </GuiElement>
-            <GuiElement type="button" profile="adArrowButton" position="1004px -270px" text="&gt;" onClick="onClickAutoWeedToggle" />
+        <!-- ================================================================ -->
+        <!-- TAB 6: FARM SETTINGS (2-COLUMN CLEAN LAYOUT)                     -->
+        <!-- ================================================================ -->
+        <GuiElement type="empty" id="panelSettings" position="32px -170px" size="1096px 594px">
+            <!-- Left column -->
+            <GuiElement type="text" profile="adLabel" position="0px -10px" size="270px 34px" text="$l10n_ad_label_logistics_mode" />
+            <GuiElement type="button" profile="adArrowButton" position="276px -8px" text="&lt;" onClick="onClickModePrev" />
+            <GuiElement type="bitmap" profile="adValueBox" position="324px -8px" size="160px 34px"><GuiElement type="text" id="valMode" profile="adValueText" size="150px 32px" position="5px -1px" text="-" /></GuiElement>
+            <GuiElement type="button" profile="adArrowButton" position="488px -8px" text="&gt;" onClick="onClickModeNext" />
 
-            <GuiElement type="text" profile="adLabel" position="10px -316px" text="$l10n_ad_label_auto_maint" />
-            <GuiElement type="button" profile="adArrowButton" position="480px -314px" text="&lt;" onClick="onClickAutoMaintToggle" />
-            <GuiElement type="bitmap" profile="adValueBox" position="534px -314px">
-                <GuiElement type="text" id="valAutoMaint" profile="adValueText" text="-" />
-            </GuiElement>
-            <GuiElement type="button" profile="adArrowButton" position="1004px -314px" text="&gt;" onClick="onClickAutoMaintToggle" />
+            <GuiElement type="text" profile="adLabel" position="0px -62px" size="270px 34px" text="$l10n_ad_label_max_workers" />
+            <GuiElement type="button" profile="adArrowButton" position="276px -60px" text="&lt;" onClick="onClickMaxWorkersPrev" />
+            <GuiElement type="bitmap" profile="adValueBox" position="324px -60px" size="160px 34px"><GuiElement type="text" id="valMaxWorkers" profile="adValueText" size="150px 32px" position="5px -1px" text="6" /></GuiElement>
+            <GuiElement type="button" profile="adArrowButton" position="488px -60px" text="&gt;" onClick="onClickMaxWorkersNext" />
 
-            <GuiElement type="text" profile="adLabel" position="10px -360px" text="$l10n_ad_label_auto_animals" />
-            <GuiElement type="button" profile="adArrowButton" position="480px -358px" text="&lt;" onClick="onClickAutoAnimalsToggle" />
-            <GuiElement type="bitmap" profile="adValueBox" position="534px -358px">
-                <GuiElement type="text" id="valAutoAnimals" profile="adValueText" text="-" />
-            </GuiElement>
-            <GuiElement type="button" profile="adArrowButton" position="1004px -358px" text="&gt;" onClick="onClickAutoAnimalsToggle" />
+            <GuiElement type="text" profile="adLabel" position="0px -114px" size="270px 34px" text="$l10n_ad_label_hourly_wage" />
+            <GuiElement type="button" profile="adArrowButton" position="276px -112px" text="&lt;" onClick="onClickWagePrev" />
+            <GuiElement type="bitmap" profile="adValueBox" position="324px -112px" size="160px 34px"><GuiElement type="text" id="valWage" profile="adValueText" size="150px 32px" position="5px -1px" text="1200" /></GuiElement>
+            <GuiElement type="button" profile="adArrowButton" position="488px -112px" text="&gt;" onClick="onClickWageNext" />
 
-            <GuiElement type="text" profile="adLabel" position="10px -404px" text="$l10n_ad_label_show_hud" />
-            <GuiElement type="button" profile="adArrowButton" position="480px -402px" text="&lt;" onClick="onClickHudToggle" />
-            <GuiElement type="bitmap" profile="adValueBox" position="534px -402px">
-                <GuiElement type="text" id="valShowHud" profile="adValueText" text="-" />
-            </GuiElement>
-            <GuiElement type="button" profile="adArrowButton" position="1004px -402px" text="&gt;" onClick="onClickHudToggle" />
+            <GuiElement type="text" profile="adLabel" position="0px -166px" size="270px 34px" text="$l10n_ad_label_freight_pct" />
+            <GuiElement type="button" profile="adArrowButton" position="276px -164px" text="&lt;" onClick="onClickFreightPrev" />
+            <GuiElement type="bitmap" profile="adValueBox" position="324px -164px" size="160px 34px"><GuiElement type="text" id="valFreight" profile="adValueText" size="150px 32px" position="5px -1px" text="5%" /></GuiElement>
+            <GuiElement type="button" profile="adArrowButton" position="488px -164px" text="&gt;" onClick="onClickFreightNext" />
 
-            <GuiElement type="text" id="txtSettingsFeedback" profile="adInfoText" position="10px -496px" size="740px 36px" text="" />
-            <GuiElement type="button" profile="adPrimaryButton" position="768px -488px" size="292px 54px" text="$l10n_ad_btn_save_settings" onClick="onClickSaveSettings" />
+            <GuiElement type="text" profile="adLabel" position="0px -218px" size="270px 34px" text="$l10n_ad_label_subsidy" />
+            <GuiElement type="button" profile="adArrowButton" position="276px -216px" text="&lt;" onClick="onClickSubsidyPrev" />
+            <GuiElement type="bitmap" profile="adValueBox" position="324px -216px" size="160px 34px"><GuiElement type="text" id="valSubsidy" profile="adValueText" size="150px 32px" position="5px -1px" text="0%" /></GuiElement>
+            <GuiElement type="button" profile="adArrowButton" position="488px -216px" text="&gt;" onClick="onClickSubsidyNext" />
+
+            <GuiElement type="text" profile="adLabel" position="0px -270px" size="270px 34px" text="$l10n_ad_label_contractor" />
+            <GuiElement type="button" profile="adArrowButton" position="276px -268px" text="&lt;" onClick="onClickContractorToggle" />
+            <GuiElement type="bitmap" profile="adValueBox" position="324px -268px" size="160px 34px"><GuiElement type="text" id="valContractor" profile="adValueText" size="150px 32px" position="5px -1px" text="-" /></GuiElement>
+            <GuiElement type="button" profile="adArrowButton" position="488px -268px" text="&gt;" onClick="onClickContractorToggle" />
+
+            <GuiElement type="text" profile="adLabel" position="0px -322px" size="270px 34px" text="$l10n_ad_label_auto_rent" />
+            <GuiElement type="button" profile="adArrowButton" position="276px -320px" text="&lt;" onClick="onClickAutoRentToggle" />
+            <GuiElement type="bitmap" profile="adValueBox" position="324px -320px" size="160px 34px"><GuiElement type="text" id="valAutoRent" profile="adValueText" size="150px 32px" position="5px -1px" text="-" /></GuiElement>
+            <GuiElement type="button" profile="adArrowButton" position="488px -320px" text="&gt;" onClick="onClickAutoRentToggle" />
+
+            <!-- Right column -->
+            <GuiElement type="text" profile="adLabel" position="560px -10px" size="270px 34px" text="$l10n_ad_label_double_fert" />
+            <GuiElement type="button" profile="adArrowButton" position="836px -8px" text="&lt;" onClick="onClickDoubleFertToggle" />
+            <GuiElement type="bitmap" profile="adValueBox" position="884px -8px" size="160px 34px"><GuiElement type="text" id="valDoubleFert" profile="adValueText" size="150px 32px" position="5px -1px" text="-" /></GuiElement>
+            <GuiElement type="button" profile="adArrowButton" position="1048px -8px" text="&gt;" onClick="onClickDoubleFertToggle" />
+
+            <GuiElement type="text" profile="adLabel" position="560px -62px" size="270px 34px" text="$l10n_ad_label_auto_weed" />
+            <GuiElement type="button" profile="adArrowButton" position="836px -60px" text="&lt;" onClick="onClickAutoWeedToggle" />
+            <GuiElement type="bitmap" profile="adValueBox" position="884px -60px" size="160px 34px"><GuiElement type="text" id="valAutoWeed" profile="adValueText" size="150px 32px" position="5px -1px" text="-" /></GuiElement>
+            <GuiElement type="button" profile="adArrowButton" position="1048px -60px" text="&gt;" onClick="onClickAutoWeedToggle" />
+
+            <GuiElement type="text" profile="adLabel" position="560px -114px" size="270px 34px" text="$l10n_ad_label_auto_lime" />
+            <GuiElement type="button" profile="adArrowButton" position="836px -112px" text="&lt;" onClick="onClickAutoLimeToggle" />
+            <GuiElement type="bitmap" profile="adValueBox" position="884px -112px" size="160px 34px"><GuiElement type="text" id="valAutoLime" profile="adValueText" size="150px 32px" position="5px -1px" text="-" /></GuiElement>
+            <GuiElement type="button" profile="adArrowButton" position="1048px -112px" text="&gt;" onClick="onClickAutoLimeToggle" />
+
+            <GuiElement type="text" profile="adLabel" position="560px -166px" size="270px 34px" text="$l10n_ad_label_auto_maint" />
+            <GuiElement type="button" profile="adArrowButton" position="836px -164px" text="&lt;" onClick="onClickAutoMaintToggle" />
+            <GuiElement type="bitmap" profile="adValueBox" position="884px -164px" size="160px 34px"><GuiElement type="text" id="valAutoMaint" profile="adValueText" size="150px 32px" position="5px -1px" text="-" /></GuiElement>
+            <GuiElement type="button" profile="adArrowButton" position="1048px -164px" text="&gt;" onClick="onClickAutoMaintToggle" />
+
+            <GuiElement type="text" profile="adLabel" position="560px -218px" size="270px 34px" text="$l10n_ad_label_auto_animals" />
+            <GuiElement type="button" profile="adArrowButton" position="836px -216px" text="&lt;" onClick="onClickAutoAnimalsToggle" />
+            <GuiElement type="bitmap" profile="adValueBox" position="884px -216px" size="160px 34px"><GuiElement type="text" id="valAutoAnimals" profile="adValueText" size="150px 32px" position="5px -1px" text="-" /></GuiElement>
+            <GuiElement type="button" profile="adArrowButton" position="1048px -216px" text="&gt;" onClick="onClickAutoAnimalsToggle" />
+
+            <GuiElement type="text" profile="adLabel" position="560px -270px" size="270px 34px" text="$l10n_ad_label_auto_prod" />
+            <GuiElement type="button" profile="adArrowButton" position="836px -268px" text="&lt;" onClick="onClickAutoProdToggle" />
+            <GuiElement type="bitmap" profile="adValueBox" position="884px -268px" size="160px 34px"><GuiElement type="text" id="valAutoProd" profile="adValueText" size="150px 32px" position="5px -1px" text="-" /></GuiElement>
+            <GuiElement type="button" profile="adArrowButton" position="1048px -268px" text="&gt;" onClick="onClickAutoProdToggle" />
+
+            <GuiElement type="text" profile="adLabel" position="560px -322px" size="270px 34px" text="$l10n_ad_label_auto_expand" />
+            <GuiElement type="button" profile="adArrowButton" position="836px -320px" text="&lt;" onClick="onClickAutoExpandToggle" />
+            <GuiElement type="bitmap" profile="adValueBox" position="884px -320px" size="160px 34px"><GuiElement type="text" id="valAutoExpand" profile="adValueText" size="150px 32px" position="5px -1px" text="-" /></GuiElement>
+            <GuiElement type="button" profile="adArrowButton" position="1048px -320px" text="&gt;" onClick="onClickAutoExpandToggle" />
+
+            <GuiElement type="text" profile="adLabel" position="0px -374px" size="270px 34px" text="$l10n_ad_label_rotation" />
+            <GuiElement type="button" profile="adArrowButton" position="276px -372px" text="&lt;" onClick="onClickRotationToggle" />
+            <GuiElement type="bitmap" profile="adValueBox" position="324px -372px" size="160px 34px"><GuiElement type="text" id="valRotation" profile="adValueText" size="150px 32px" position="5px -1px" text="-" /></GuiElement>
+            <GuiElement type="button" profile="adArrowButton" position="488px -372px" text="&gt;" onClick="onClickRotationToggle" />
+
+            <GuiElement type="text" profile="adLabel" position="560px -374px" size="270px 34px" text="$l10n_ad_label_show_hud" />
+            <GuiElement type="button" profile="adArrowButton" position="836px -372px" text="&lt;" onClick="onClickHudToggle" />
+            <GuiElement type="bitmap" profile="adValueBox" position="884px -372px" size="160px 34px"><GuiElement type="text" id="valShowHud" profile="adValueText" size="150px 32px" position="5px -1px" text="-" /></GuiElement>
+            <GuiElement type="button" profile="adArrowButton" position="1048px -372px" text="&gt;" onClick="onClickHudToggle" />
+
+            <GuiElement type="text" id="txtSettingsFeedback" profile="adInfoText" position="10px -500px" size="740px 36px" text="" />
+            <GuiElement type="button" profile="adPrimaryButton" position="780px -492px" size="292px 52px" text="$l10n_ad_btn_save_settings" onClick="onClickSaveSettings" />
         </GuiElement>
     </GuiElement>
 </GUI>

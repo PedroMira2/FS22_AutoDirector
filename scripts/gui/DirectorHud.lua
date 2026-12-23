@@ -1,7 +1,6 @@
 -- =============================================================================
--- FS22_AutoDirector - DirectorHud.lua (v1.1)
--- Compact floating status HUD with mini progress bars showing active employees
--- while the player roams the map.
+-- FS22_AutoDirector - DirectorHud.lua (v1.3)
+-- Compact floating status HUD with mini progress bars + latest priority alert.
 -- =============================================================================
 
 ADDirectorHud = {}
@@ -16,17 +15,19 @@ function ADDirectorHud.draw(manager)
 
     local farmId = ADUtils.getLocalFarmId()
     local active = manager:getActiveOrdersForFarm(farmId)
-    if #active == 0 then
+    local topAlert = (manager.alerts ~= nil and #manager.alerts > 0) and manager.alerts[1] or nil
+    if #active == 0 and topAlert == nil then
         return
     end
 
     local maxLines = math.min(#active, 4)
     local hasMore = #active > maxLines
-    local boxW = 0.265
+    local boxW = 0.275
     local lineH = 0.032
+    local alertH = topAlert ~= nil and 0.018 or 0
     local pad = 0.008
     local headerH = 0.024
-    local boxH = headerH + (maxLines * lineH) + (hasMore and 0.018 or 0) + pad * 2
+    local boxH = headerH + alertH + (maxLines * lineH) + (hasMore and 0.018 or 0) + pad * 2
     local x = 0.985 - boxW
     local y = 0.72 - boxH
 
@@ -41,11 +42,25 @@ function ADDirectorHud.draw(manager)
     local headerY = y + boxH - pad - 0.015
     renderText(x + pad, headerY, 0.014, string.format("%s (%d)", ADUtils.getText("ad_hud_header"), #active))
 
+    local cursorY = headerY - 0.016
+    if topAlert ~= nil then
+        setTextBold(false)
+        if topAlert.level == 2 then
+            setTextColor(1.0, 0.45, 0.35, 1.0)
+        elseif topAlert.level == 3 then
+            setTextColor(0.55, 0.92, 0.45, 1.0)
+        else
+            setTextColor(0.86, 0.90, 0.78, 1.0)
+        end
+        renderText(x + pad, cursorY, 0.0102, "★ " .. tostring(topAlert.text))
+        cursorY = cursorY - alertH
+    end
+
     setTextBold(false)
     local barW = boxW - pad * 2
     for i = 1, maxLines do
         local o = active[i]
-        local rowTop = headerY - ((i - 1) * lineH) - 0.016
+        local rowTop = cursorY - ((i - 1) * lineH)
         local stateText = ADUtils.getText("ad_state_" .. ADConstants.getStateName(o.state))
         local cropTitle = ADUtils.getFillTypeTitle(o.cropName)
         local fieldLabel = o.fieldId > 0 and string.format("F%d", o.fieldId) or "Silo"
@@ -59,8 +74,7 @@ function ADDirectorHud.draw(manager)
             setTextColor(0.92, 0.95, 0.89, 1.0)
         end
 
-        local text = string.format("#%d %s | %s (%s) %d%%", o.id, o.workerName, fieldLabel, cropTitle, o.progress or 0)
-        renderText(x + pad, rowTop, 0.0115, text)
+        renderText(x + pad, rowTop, 0.0115, string.format("#%d %s | %s (%s) %d%%", o.id, o.workerName, fieldLabel, cropTitle, o.progress or 0))
         setTextColor(0.68, 0.82, 0.62, 0.95)
         renderText(x + pad + 0.004, rowTop - 0.011, 0.0098, stateText)
 
