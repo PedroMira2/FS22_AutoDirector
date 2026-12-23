@@ -16,17 +16,17 @@
         <e k="ad_tab_admin" v="Admin" />
         <e k="ad_tab_settings" v="Settings" />
 
-        <e k="ad_auto_hero_title" v="AUTONOMOUS CARETAKER &amp; COMPLETE FARM BUILDER" />
-        <e k="ad_auto_hero_desc" v="Buys starter land (if needed) and missing fleet, enables full automation, and manages every field continuously." />
-        <e k="ad_btn_build_farm" v="Build Complete Farm" />
-        <e k="ad_btn_toggle_caseiro" v="Start / Pause Caretaker" />
-        <e k="ad_btn_caseiro_start" v="Enable Caretaker Mode" />
-        <e k="ad_btn_caseiro_pause" v="Pause Caretaker Mode" />
-        <e k="ad_auto_goal_title" v="CARETAKER STRATEGY" />
-        <e k="ad_goal_BALANCED" v="Balanced (Profit + Reserve)" />
-        <e k="ad_goal_PROFIT" v="Max Profit (Wait for Peak Price)" />
-        <e k="ad_goal_EXPAND" v="Fast Expansion (Sell &amp; Buy Land)" />
-        <e k="ad_auto_summary_title" v="MANAGED FARM STATUS" />
+        <e k="ad_auto_hero_title" v="AUTONOMOUS CARETAKER (100% REALISTIC NPCs)" />
+        <e k="ad_auto_hero_desc" v="NPCs visibly drive your real machines: prep, plant, harvest, deliver by trailer, and return to the farm." />
+        <e k="ad_btn_build_farm" v="Buy Missing Machines" />
+        <e k="ad_btn_toggle_caseiro" v="Turn ON / OFF Caretaker" />
+        <e k="ad_btn_caseiro_start" v="Turn ON Caretaker (Real NPCs)" />
+        <e k="ad_btn_caseiro_pause" v="Turn OFF Caretaker" />
+        <e k="ad_auto_goal_title" v="HARVEST STRATEGY" />
+        <e k="ad_goal_BALANCED" v="1. Store in Farm Silo" />
+        <e k="ad_goal_PROFIT" v="2. Hold &amp; Sell at Peak Price" />
+        <e k="ad_goal_EXPAND" v="3. Sell Now &amp; Buy New Land" />
+        <e k="ad_auto_summary_title" v="LIVE FARM SUMMARY" />
 
         <e k="ad_label_field" v="Field:" />
         <e k="ad_label_crop" v="Crop:" />
@@ -137,6 +137,7 @@
         <e k="ad_state_WEEDING" v="Controlling Weeds" />
         <e k="ad_state_LIMING" v="Applying Lime" />
         <e k="ad_state_BALING" v="Collecting Bales" />
+        <e k="ad_state_RETURNING_HOME" v="Returning to Farm" />
 
         <e k="ad_msg_no_fields" v="Your farm does not own any fields yet." />
         <e k="ad_msg_no_orders" v="No orders created yet. Use the New Order tab!" />

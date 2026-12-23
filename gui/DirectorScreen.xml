@@ -20,22 +20,22 @@
         <GuiElement type="button" id="tabBtnSettings" profile="adTabButton" position="974px -106px" text="$l10n_ad_tab_settings" onClick="onClickTabSettings" />
 
         <!-- ================================================================ -->
-        <!-- TAB 0: AUTO (CASEIRO AUTÔNOMO & CONSTRUIR FAZENDA COMPLETA)      -->
+        <!-- TAB 0: AUTO (CASEIRO AUTÔNOMO - SIMPLES E 100% REALISTA)         -->
         <!-- ================================================================ -->
         <GuiElement type="empty" id="panelAuto" position="32px -170px" size="1096px 594px">
             <GuiElement type="bitmap" profile="adOrderRowBg" position="0px -12px" size="1096px 176px">
-                <GuiElement type="text" profile="adSectionHeader" position="24px -18px" size="1048px 30px" text="$l10n_ad_auto_hero_title" />
-                <GuiElement type="text" profile="adBodyText" position="24px -52px" size="1048px 34px" text="$l10n_ad_auto_hero_desc" />
-                <GuiElement type="button" profile="adPrimaryButton" position="24px -102px" size="460px 56px" text="$l10n_ad_btn_build_farm" onClick="onClickBuildCompleteFarm" />
-                <GuiElement type="button" id="btnToggleCaseiro" profile="adSecondaryButton" position="506px -102px" size="320px 56px" text="$l10n_ad_btn_toggle_caseiro" onClick="onClickToggleCaseiro" />
-                <GuiElement type="text" id="txtCaseiroStatus" profile="adOrderTitle" position="844px -114px" size="230px 32px" text="" />
+                <GuiElement type="text" profile="adSectionHeader" position="24px -16px" size="760px 30px" text="$l10n_ad_auto_hero_title" />
+                <GuiElement type="text" id="txtCaseiroStatus" profile="adOrderTitle" position="790px -16px" size="284px 30px" textAlignment="right" text="" />
+                <GuiElement type="text" profile="adBodyText" position="24px -50px" size="1048px 34px" text="$l10n_ad_auto_hero_desc" />
+                <GuiElement type="button" id="btnToggleCaseiro" profile="adPrimaryButton" position="24px -102px" size="460px 56px" text="$l10n_ad_btn_caseiro_start" onClick="onClickToggleCaseiro" />
+                <GuiElement type="button" profile="adSecondaryButton" position="512px -102px" size="560px 56px" text="$l10n_ad_btn_build_farm" onClick="onClickBuildCompleteFarm" />
             </GuiElement>
 
             <GuiElement type="bitmap" profile="adCardBg" position="0px -210px" size="536px 250px">
                 <GuiElement type="text" profile="adSectionHeader" position="20px -16px" text="$l10n_ad_auto_goal_title" />
-                <GuiElement type="button" profile="adSecondaryButton" position="20px -58px" size="496px 46px" text="$l10n_ad_goal_BALANCED" onClick="onClickGoalBalanced" />
-                <GuiElement type="button" profile="adSecondaryButton" position="20px -116px" size="496px 46px" text="$l10n_ad_goal_PROFIT" onClick="onClickGoalProfit" />
-                <GuiElement type="button" profile="adSecondaryButton" position="20px -174px" size="496px 46px" text="$l10n_ad_goal_EXPAND" onClick="onClickGoalExpand" />
+                <GuiElement type="button" id="btnGoalBalanced" profile="adSecondaryButton" position="20px -58px" size="496px 46px" text="$l10n_ad_goal_BALANCED" onClick="onClickGoalBalanced" />
+                <GuiElement type="button" id="btnGoalProfit" profile="adSecondaryButton" position="20px -116px" size="496px 46px" text="$l10n_ad_goal_PROFIT" onClick="onClickGoalProfit" />
+                <GuiElement type="button" id="btnGoalExpand" profile="adSecondaryButton" position="20px -174px" size="496px 46px" text="$l10n_ad_goal_EXPAND" onClick="onClickGoalExpand" />
             </GuiElement>
 
             <GuiElement type="bitmap" profile="adCardBg" position="560px -210px" size="536px 250px">

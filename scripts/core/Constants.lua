@@ -5,13 +5,13 @@
 
 ADConstants = {
     MOD_NAME = "FS22_AutoDirector",
-    MOD_VERSION = "1.4.3.0",
+    MOD_VERSION = "1.5.0.0",
     SAVE_FILENAME = "autoDirector.xml",
     UPDATE_INTERVAL_MS = 2000,          -- Server logic tick (low CPU overhead)
     SYNC_THROTTLE_MS = 1000,            -- Minimum interval between progress broadcasts
     HUSBANDRY_INTERVAL_MS = 30000,      -- Animal pens, greenhouses & auto-productions every 30s
     AUTO_EXPAND_INTERVAL_MS = 60000,    -- Check auto-expand opportunities every 60s
-    CASEIRO_INTERVAL_MS = 45000,        -- Autonomous caretaker check every 45s
+    CASEIRO_INTERVAL_MS = 30000,        -- Autonomous caretaker check every 30s
     FOLLOW_UPDATE_MS = 4000,            -- Re-target convoy / follow-me every 4s
     LOGISTICS_TIMEOUT_MS = 240000,      -- 4 min transport fallback timeout in HYBRID mode
     MIN_REAL_STAGE_MS = 8000,           -- Minimum runtime before assuming AIJob finished naturally
@@ -43,7 +43,7 @@ ADConstants = {
     DEFAULT_SIM_SPEED_HA_PER_HOUR = 2.6,
     BEST_PRICE_RATIO = 0.92,
 
-    -- Order lifecycle states (indexed 1..19, fits in 5 bits)
+    -- Order lifecycle states (indexed 1..20, fits in 5 bits)
     STATE = {
         QUEUED = 1,
         PREPARE_SOIL = 2,
@@ -64,6 +64,7 @@ ADConstants = {
         WEEDING = 17,
         LIMING = 18,
         BALING = 19,
+        RETURNING_HOME = 20,
     },
 
     STATE_NAMES = {
@@ -86,6 +87,7 @@ ADConstants = {
         [17] = "WEEDING",
         [18] = "LIMING",
         [19] = "BALING",
+        [20] = "RETURNING_HOME",
     },
 
     CYCLE = {

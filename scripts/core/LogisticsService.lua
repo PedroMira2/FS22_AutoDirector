@@ -251,23 +251,45 @@ function ADLogisticsService.drainTrailer(farmId, vehicle, fillTypeName)
     return ok and cur or 0
 end
 
--- Find a farm-owned unloading station (silo) accepting fillTypeName.
+-- Find a farm-owned unloading station (silo/barn) accepting fillTypeName.
 function ADLogisticsService.findFarmUnloadingStation(farmId, fillTypeName)
     local fillTypeIdx = ADUtils.getFillTypeIndexByName(fillTypeName)
     if fillTypeIdx == nil or g_currentMission == nil then
         return nil
     end
+
+    local function stationAccepts(station)
+        if station == nil then
+            return false
+        end
+        if station.getIsFillTypeSupported ~= nil then
+            local ok, sup = pcall(station.getIsFillTypeSupported, station, fillTypeIdx)
+            if ok and sup then return true end
+        end
+        if station.getIsFillTypeAllowed ~= nil then
+            local ok, allow = pcall(station.getIsFillTypeAllowed, station, fillTypeIdx)
+            if ok and allow then return true end
+        end
+        return false
+    end
+
     local placeables = (g_currentMission.placeableSystem ~= nil and g_currentMission.placeableSystem.placeables)
         or g_currentMission.placeables
-    if placeables == nil then
-        return nil
+    if placeables ~= nil then
+        for _, placeable in pairs(placeables) do
+            if placeable ~= nil and placeable.getOwnerFarmId ~= nil and placeable:getOwnerFarmId() == farmId then
+                local station = placeable.spec_silo ~= nil and placeable.spec_silo.unloadingStation or nil
+                if stationAccepts(station) then
+                    return station
+                end
+            end
+        end
     end
-    for _, placeable in pairs(placeables) do
-        if placeable ~= nil and placeable.getOwnerFarmId ~= nil and placeable:getOwnerFarmId() == farmId then
-            local station = placeable.spec_silo ~= nil and placeable.spec_silo.unloadingStation or nil
-            if station ~= nil and station.getIsFillTypeSupported ~= nil then
-                local ok, sup = pcall(station.getIsFillTypeSupported, station, fillTypeIdx)
-                if ok and sup then
+
+    if g_currentMission.storageSystem ~= nil and g_currentMission.storageSystem.unloadingStations ~= nil then
+        for _, station in pairs(g_currentMission.storageSystem.unloadingStations) do
+            if station ~= nil and station.getOwnerFarmId ~= nil and station:getOwnerFarmId() == farmId then
+                if stationAccepts(station) then
                     return station
                 end
             end
@@ -369,7 +391,10 @@ function ADLogisticsService.startDeliverJob(vehicle, farmId, unloadingStation, f
         return nil, "create_job_failed"
     end
 
-    local configured = pcall(function()
+    local configured, cfgErr = pcall(function()
+        if job.applyCurrentState ~= nil then
+            pcall(job.applyCurrentState, job, vehicle, g_currentMission, farmId, false)
+        end
         if job.vehicleParameter ~= nil and job.vehicleParameter.setVehicle ~= nil then
             job.vehicleParameter:setVehicle(vehicle)
         end
@@ -396,14 +421,14 @@ function ADLogisticsService.startDeliverJob(vehicle, farmId, unloadingStation, f
     end)
 
     if not configured then
-        return nil, "configure_job_failed"
+        return nil, "configure_job_failed: " .. tostring(cfgErr)
     end
 
     local started, err = pcall(function()
         if job.validate ~= nil then
             local isValid, errMsg = job:validate(farmId)
             if isValid == false then
-                error(tostring(errMsg or "validation_failed"))
+                error(tostring(errMsg or "validation_failed"), 0)
             end
         end
         g_currentMission.aiSystem:startJob(job, farmId)

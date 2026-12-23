@@ -1,6 +1,10 @@
 # FS22_AutoDirector (Diretor Autônomo da Fazenda)
 
-Suite completa **multiplayer-first** de automação e comando para **Farming Simulator 22** (`descVersion="80"`, **v1.4.3.0**).
+Suite completa **multiplayer-first** de automação e comando para **Farming Simulator 22** (`descVersion="80"`, **v1.5.0.0**).
+
+## Novidades da v1.5.0.0 (Fluxo 100% Realista com NPCs & Caseiro Simplificado)
+- **Colheita e entrega 100% visuais com NPCs:** modo **Realista** agora é padrão — NPC entra na colheitadeira, colhe o campo, o trator busca e acopla automaticamente a carreta da fazenda, transporta até o silo ou ponto de venda (`AIJobDeliver`) e **retorna para a sede** (`RETURNING_HOME`). Nunca mais teleporta grãos invisivelmente no modo Realista.
+- **Caseiro Autônomo simplificado e sem bugs:** botão principal claro (**Ligar / Desligar Caseiro**), indicador de status no topo, estratégia selecionada destacada, ativação imediata sem espera de 45 s, compra de barra de corte (`CUTTERS`) ao montar frota faltante e retomada automática de ordens quando uma máquina fica livre.
 
 ## Novidades da v1.3.0.0 (20+ Funções Integradas)
 

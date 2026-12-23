@@ -1,13 +1,13 @@
 -- =============================================================================
--- FS22_AutoDirector - AutopilotService.lua (v1.4)
--- "Caseiro Autônomo" & One-Click Complete Farm Builder:
---   1. Buys an initial field if the farm owns none
---   2. Scans g_storeManager for missing tractors & implements and buys them
---      via VehicleLoadingUtil.loadVehicle (with safe auto-rent fallback)
---   3. Enables full-automation settings (2x fert, weed, lime, maintenance,
---      animals/greenhouses, factory auto-sell, crop rotation)
---   4. Launches FULL_CYCLE auto-repeat orders for every owned field
---   5. Continuously runs as the farm's autonomous caretaker ("Caseiro")
+-- FS22_AutoDirector - AutopilotService.lua (v1.5)
+-- Realistic "Caseiro Autônomo" (Autonomous Farm Caretaker):
+--   - Always operates in REALISTIC mode (real FS22 NPCs visually driving real
+--     farm tractors, combines, headers, and trailers — no invisible fake timers).
+--   - Buys missing essential fleet items (including combine + matching cutter)
+--     only when the player explicitly clicks "Comprar Máquinas Faltantes".
+--   - Continuously assigns real NPC orders to idle fields (preferring in-season
+--     crops or harvesting existing crops) and auto-resumes orders once a
+--     busy/newly-spawned machine becomes free.
 -- =============================================================================
 
 ADAutopilotService = {}
@@ -19,8 +19,22 @@ local ROLE_STORE_CATEGORIES = {
     { role = "PLANT",     categories = { "SEEDERS", "PLANTERS" } },
     { role = "FERTILIZE", categories = { "FERTILIZERSPREADERS", "SPRAYERS" } },
     { role = "HARVEST",   categories = { "HARVESTERS" } },
+    { role = "CUTTER",    categories = { "CUTTERS" } },
     { role = "TRAILER",   categories = { "TRAILERS" } },
 }
+
+-- Map Caseiro strategy to harvest destination cleanly:
+--   1 (BALANCED) -> Store in Farm Silo
+--   2 (PROFIT)   -> Hold in Silo & Sell at Peak Price
+--   3 (EXPAND)   -> Sell Immediately & Auto-Expand Land
+function ADAutopilotService.getSellStrategyForGoal(goal)
+    if goal == ADConstants.CASEIRO_GOAL.EXPAND then
+        return ADConstants.SELL.SELL_NOW
+    elseif goal == ADConstants.CASEIRO_GOAL.PROFIT then
+        return ADConstants.SELL.SELL_BEST_MONTH
+    end
+    return ADConstants.SELL.STORE_ONLY
+end
 
 -- Find cheapest compatible store item across candidate category names.
 function ADAutopilotService.findCheapestStoreItem(categories)
@@ -70,6 +84,42 @@ function ADAutopilotService.hasAnyTractor(farmId)
     return false
 end
 
+-- Check if farm already owns at least one cutter/header.
+function ADAutopilotService.hasAnyCutter(farmId)
+    if g_currentMission == nil or g_currentMission.vehicles == nil then
+        return false
+    end
+    for _, v in pairs(g_currentMission.vehicles) do
+        if v ~= nil and v.getOwnerFarmId ~= nil and v:getOwnerFarmId() == farmId
+            and v.spec_cutter ~= nil
+        then
+            return true
+        end
+    end
+    return false
+end
+
+-- Pick a crop that can be planted right now in the current season (fallback to first crop).
+function ADAutopilotService.pickPlantableCrop(crops, offsetIdx)
+    if crops == nil or #crops == 0 then
+        return "WHEAT"
+    end
+    local plantable = {}
+    for _, c in ipairs(crops) do
+        if ADFieldJobService.canCropBePlantedNow(c.name) then
+            table.insert(plantable, c.name)
+        end
+    end
+    local pool = #plantable > 0 and plantable or {}
+    if #pool == 0 then
+        for _, c in ipairs(crops) do
+            table.insert(pool, c.name)
+        end
+    end
+    local idx = (((offsetIdx or 1) - 1) % #pool) + 1
+    return pool[idx] or "WHEAT"
+end
+
 -- Purchase & spawn a single store item at the map shop spawn area.
 function ADAutopilotService.buyStoreItem(storeItem, farmId, spawnOffsetIndex)
     if g_server == nil or storeItem == nil or VehicleLoadingUtil == nil or VehicleLoadingUtil.loadVehicle == nil then
@@ -114,7 +164,6 @@ function ADAutopilotService.buyStoreItem(storeItem, farmId, spawnOffsetIndex)
             function(_, loadingState)
                 local okLoad = (VehicleLoadingUtil.VEHICLE_LOAD_OK == nil or loadingState == VehicleLoadingUtil.VEHICLE_LOAD_OK)
                 if okLoad then
-                    -- Deduct money ONLY after successful spawn so player never loses cash on failure
                     local mt = (MoneyType ~= nil and (MoneyType.NEW_VEHICLES_COST or MoneyType.SHOP_PROPERTY_BUY or MoneyType.OTHER)) or nil
                     pcall(function()
                         g_currentMission:addMoney(-price, farmId, mt, true, true)
@@ -134,8 +183,8 @@ function ADAutopilotService.buyStoreItem(storeItem, farmId, spawnOffsetIndex)
     return false, "spawn_failed"
 end
 
--- Build a complete autonomous farm in one click!
--- Returns summary table: { boughtField, boughtMachines, createdOrders, fallbackEnabled }
+-- Buy missing essential machines (tractor, cultivator, sower, spreader, combine, cutter, trailer)
+-- and starter land if needed, while keeping 100% REALISTIC NPC mode (no invisible fake timers).
 function ADAutopilotService.buildCompleteFarm(manager, farmId, actorName)
     local summary = {
         boughtField = false,
@@ -148,9 +197,11 @@ function ADAutopilotService.buildCompleteFarm(manager, farmId, actorName)
     end
 
     local s = manager:getFarmSettings(farmId)
-    -- 1. Enable smart full-automation profile
     local goal = s.caseiroGoal or ADConstants.CASEIRO_GOAL.BALANCED
     s.caseiroEnabled = true
+    s.logisticsMode = ADConstants.MODE.REALISTIC
+    s.allowContractor = false
+    s.autoRent = false
     s.doubleFertilize = true
     s.autoWeed = true
     s.autoLime = true
@@ -158,34 +209,32 @@ function ADAutopilotService.buildCompleteFarm(manager, farmId, actorName)
     s.autoAnimals = true
     s.autoSellProductions = true
     s.cropRotation = true
-    s.autoRent = true
-    s.allowContractor = true
     s.showHud = true
-    if goal == ADConstants.CASEIRO_GOAL.EXPAND then
-        s.autoExpand = true
-    end
-    summary.fallbackEnabled = true
+    s.autoExpand = (goal == ADConstants.CASEIRO_GOAL.EXPAND)
 
-    -- 2. Buy a starter field if farm owns none
+    -- 1. Buy a starter field if farm owns none
     local fields = ADFieldJobService.getFarmFields(farmId)
     if #fields == 0 then
         local okBuy, flId, flPrice = ADAutomationService.buyCheapestFieldIfAffordable(farmId, 0)
         if okBuy then
             summary.boughtField = true
-            manager:addAudit(actorName, string.format("Auto: comprou terra #%d (-%d)", flId or 0, math.floor(flPrice or 0)))
+            manager:addAudit(actorName, string.format("Caseiro: comprou terra #%d (-%d)", flId or 0, math.floor(flPrice or 0)))
             fields = ADFieldJobService.getFarmFields(farmId)
         end
     end
 
-    -- 3. Buy missing essential fleet items (cheapest compatible in store)
+    -- 2. Buy missing essential fleet items (including cutter/header for combines!)
     local fleet = ADFieldJobService.getFleetSummary(farmId, {})
     local hasTractor = ADAutopilotService.hasAnyTractor(farmId)
+    local hasCutter = ADAutopilotService.hasAnyCutter(farmId)
     local spawnIdx = 0
 
     for _, spec in ipairs(ROLE_STORE_CATEGORIES) do
         local needsItem = false
         if spec.role == "TRACTOR" then
             needsItem = not hasTractor
+        elseif spec.role == "CUTTER" then
+            needsItem = not hasCutter
         else
             local info = fleet[spec.role]
             needsItem = (info == nil or (info.total or 0) == 0)
@@ -197,29 +246,17 @@ function ADAutopilotService.buildCompleteFarm(manager, farmId, actorName)
                 if ok then
                     summary.boughtMachines = summary.boughtMachines + 1
                     spawnIdx = spawnIdx + 1
-                    if spec.role == "TRACTOR" then
-                        hasTractor = true
-                    end
+                    if spec.role == "TRACTOR" then hasTractor = true end
+                    if spec.role == "CUTTER" then hasCutter = true end
                 end
             end
         end
     end
 
-    -- 4. Launch FULL_CYCLE auto-repeat orders for every owned field without an order
-    local sellMode = (goal == ADConstants.CASEIRO_GOAL.EXPAND) and ADConstants.SELL.SELL_NOW or ADConstants.SELL.SELL_BEST_MONTH
-    local crops = ADUtils.getAvailableCrops()
-    for i, f in ipairs(fields) do
-        if not manager:hasActiveOrderOnField(farmId, f.fieldId) then
-            local crop = crops[((i - 1) % #crops) + 1]
-            local cropName = (crop ~= nil and crop.name) or "WHEAT"
-            local order = manager:createOrder(farmId, f.fieldId, cropName, ADConstants.CYCLE.FULL_CYCLE, sellMode, "AUTO", true, "Caseiro")
-            if order ~= nil then
-                summary.createdOrders = summary.createdOrders + 1
-            end
-        end
-    end
+    -- 3. Immediately assign owned fields via realistic caretaker tick
+    summary.createdOrders = ADAutopilotService.runCaretakerTick(manager, farmId) or 0
 
-    local msg = string.format("Caseiro: %d máq. | %d ordem(ns)%s",
+    local msg = string.format("Caseiro (Realista): +%d máq. | %d ordem(ns)%s",
         summary.boughtMachines,
         summary.createdOrders,
         summary.boughtField and " | +1 terra" or ""
@@ -230,29 +267,69 @@ function ADAutopilotService.buildCompleteFarm(manager, farmId, actorName)
     return summary
 end
 
--- Periodic caretaker ("Caseiro") brain: keeps every owned field busy,
--- rotates crops, cares for animals/factories, and expands when configured.
+-- Periodic caretaker ("Caseiro") brain:
+--   1. Auto-resumes orders waiting in ERROR when a compatible machine is now free
+--   2. Assigns realistic FULL_CYCLE auto-repeat orders to every idle owned field
+--      (harvesting existing crops first or planting in-season crops).
 function ADAutopilotService.runCaretakerTick(manager, farmId)
     if g_server == nil or manager == nil then
-        return
+        return 0
     end
     local s = manager:getFarmSettings(farmId)
     if not s.caseiroEnabled then
-        return
+        return 0
     end
 
+    local busy = manager:getBusyVehicleIds()
+    local resumed = 0
+
+    -- 1. Auto-resume orders that paused in ERROR waiting for a machine/trailer once one is free
+    for _, order in pairs(manager.orders) do
+        if order.farmId == farmId and order.state == ADConstants.STATE.ERROR then
+            local resumeState = (order.prevState ~= nil and order.prevState ~= ADConstants.STATE.ERROR and order.prevState ~= ADConstants.STATE.PAUSED)
+                and order.prevState or ADConstants.STATE.QUEUED
+            local role = manager:roleForState(resumeState)
+            if resumeState == ADConstants.STATE.LOGISTICS_DELIVER then
+                role = "TRAILER"
+            end
+            local canResume = (role == nil)
+            if role ~= nil then
+                local field = ADFieldJobService.getFieldById(order.fieldId)
+                local fx, fz = nil, nil
+                if field ~= nil then
+                    fx, fz = ADFieldJobService.getFieldCenter(field)
+                end
+                local match = ADFieldJobService.findBestEquipmentForRole(farmId, role, order.cropName, busy, fx, fz, false)
+                if match ~= nil and not match.missingHeader then
+                    canResume = true
+                end
+            end
+            if canResume then
+                order.state = resumeState
+                order.lastNote = ""
+                order.retryCount = 0
+                order.stageTimerMs = 0
+                order.needsDispatch = (manager:roleForState(resumeState) ~= nil)
+                resumed = resumed + 1
+                manager.dirty = true
+            end
+        end
+    end
+
+    -- 2. Assign every owned field without an active order
     local goal = s.caseiroGoal or ADConstants.CASEIRO_GOAL.BALANCED
-    local sellMode = (goal == ADConstants.CASEIRO_GOAL.EXPAND) and ADConstants.SELL.SELL_NOW or ADConstants.SELL.SELL_BEST_MONTH
+    local sellMode = ADAutopilotService.getSellStrategyForGoal(goal)
     local fields = ADFieldJobService.getFarmFields(farmId)
     local crops = ADUtils.getAvailableCrops()
 
     local assigned = 0
     for i, f in ipairs(fields) do
         if not manager:hasActiveOrderOnField(farmId, f.fieldId) then
-            local crop = crops[((i - 1) % #crops) + 1]
-            local cropName = (crop ~= nil and crop.name) or "WHEAT"
+            local cropName = nil
             if f.status ~= nil and f.status.hasCrop and f.status.cropName ~= nil then
                 cropName = string.upper(f.status.cropName)
+            else
+                cropName = ADAutopilotService.pickPlantableCrop(crops, i)
             end
             local order = manager:createOrder(farmId, f.fieldId, cropName, ADConstants.CYCLE.FULL_CYCLE, sellMode, "AUTO", true, "Caseiro")
             if order ~= nil then
@@ -263,5 +340,8 @@ function ADAutopilotService.runCaretakerTick(manager, farmId)
 
     if assigned > 0 then
         manager:addAlert(string.format("Caseiro assumiu %d campo(s)", assigned), 3)
+    elseif resumed > 0 then
+        manager:addAlert(string.format("Caseiro retomou %d ordem(ns)", resumed), 3)
     end
+    return assigned
 end
