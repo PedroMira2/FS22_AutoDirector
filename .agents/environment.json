@@ -1,0 +1,3 @@
+{
+  "install": "sed -i '/case \\$- in/,/esac/d' ~/.bashrc 2>/dev/null || true; if ! command -v xmllint >/dev/null 2>&1 || ! command -v luac >/dev/null 2>&1 || ! command -v zip >/dev/null 2>&1 || ! command -v unzip >/dev/null 2>&1; then sudo apt-get update -qq && DEBIAN_FRONTEND=noninteractive sudo apt-get install -y -qq libxml2-utils lua5.1 zip unzip; fi && ./tools/build_mod.sh"
+}
