@@ -16,7 +16,8 @@ local ADDirectorScreen_mt = Class(ADDirectorScreen, ScreenElement)
 ADDirectorScreen.CONTROLS = {
     "tabBtnAuto", "tabBtnNew", "tabBtnOrders", "tabBtnFleet", "tabBtnFinance", "tabBtnAdmin", "tabBtnSettings",
     "panelAuto", "panelNew", "panelOrders", "panelFleet", "panelFinance", "panelAdmin", "panelSettings",
-    "btnToggleCaseiro", "txtCaseiroStatus", "txtAutoSummary1", "txtAutoSummary2", "txtAutoSummary3", "txtAutoSummary4", "txtAutoFeedback",
+    "btnToggleCaseiro", "txtCaseiroStatus", "btnGoalBalanced", "btnGoalProfit", "btnGoalExpand",
+    "txtAutoSummary1", "txtAutoSummary2", "txtAutoSummary3", "txtAutoSummary4", "txtAutoFeedback",
     "valField", "txtFieldStatus", "valCrop", "valCycle", "valSell", "valWorker", "valRepeat",
     "txtOrderPreview1", "txtOrderPreview2", "btnTpl1", "btnTpl2", "btnTpl3", "btnTpl4", "txtFeedback",
     "txtNoOrders", "txtPageInfo",
@@ -53,7 +54,7 @@ function ADDirectorScreen.new(target, custom_mt)
     self.pageOrders = {}
 
     self.editSettings = {
-        logisticsMode = ADConstants.MODE.HYBRID,
+        logisticsMode = ADConstants.MODE.REALISTIC,
         maxWorkers = ADConstants.DEFAULT_MAX_WORKERS,
         hourlyWage = ADConstants.DEFAULT_HOURLY_WAGE,
         freightPct = ADConstants.DEFAULT_FREIGHT_PCT,
@@ -124,6 +125,12 @@ local function setTabHighlight(btn, isActive)
     end
 end
 
+local function setChoiceHighlight(btn, isActive)
+    if btn ~= nil and btn.applyProfile ~= nil then
+        pcall(btn.applyProfile, btn, isActive and "adPrimaryButton" or "adSecondaryButton")
+    end
+end
+
 function ADDirectorScreen:switchTab(tabIndex)
     self.activeTab = tabIndex
     if self.panelAuto ~= nil then self.panelAuto:setVisible(tabIndex == 0) end
@@ -162,25 +169,41 @@ function ADDirectorScreen:refreshAutoTab()
     local fields = ADFieldJobService.getFarmFields(farmId)
     local active = AutoDirector.manager:getActiveOrdersForFarm(farmId)
     local totals = AutoDirector.manager:getFarmTotals(farmId)
-    local goalName = ADConstants.CASEIRO_GOAL_NAMES[s.caseiroGoal or 1] or "BALANCED"
+    local busy = AutoDirector.manager:getBusyVehicleIds()
+    local fleet = ADFieldJobService.getFleetSummary(farmId, busy)
+    local goal = s.caseiroGoal or ADConstants.CASEIRO_GOAL.BALANCED
+    local modeName = ADUtils.getText("ad_mode_" .. ADConstants.getModeName(s.logisticsMode or ADConstants.MODE.REALISTIC))
 
     if self.txtCaseiroStatus ~= nil then
-        self.txtCaseiroStatus:setText(s.caseiroEnabled and "[ATIVO]" or "[PAUSADO]")
+        self.txtCaseiroStatus:setText(s.caseiroEnabled and "STATUS: ATIVO" or "STATUS: DESLIGADO")
     end
     if self.btnToggleCaseiro ~= nil then
         self.btnToggleCaseiro:setText(ADUtils.getText(s.caseiroEnabled and "ad_btn_caseiro_pause" or "ad_btn_caseiro_start"))
+        if self.btnToggleCaseiro.applyProfile ~= nil then
+            pcall(self.btnToggleCaseiro.applyProfile, self.btnToggleCaseiro, s.caseiroEnabled and "adDangerButton" or "adPrimaryButton")
+        end
     end
+
+    setChoiceHighlight(self.btnGoalBalanced, goal == ADConstants.CASEIRO_GOAL.BALANCED)
+    setChoiceHighlight(self.btnGoalProfit, goal == ADConstants.CASEIRO_GOAL.PROFIT)
+    setChoiceHighlight(self.btnGoalExpand, goal == ADConstants.CASEIRO_GOAL.EXPAND)
+
+    local plantOk = (fleet.PLANT ~= nil and fleet.PLANT.total > 0) and "OK" or "FALTA"
+    local harvOk = (fleet.HARVEST ~= nil and fleet.HARVEST.total > 0) and "OK" or "FALTA"
+    local trlOk = (fleet.TRAILER ~= nil and fleet.TRAILER.total > 0) and "OK" or "FALTA"
+
     if self.txtAutoSummary1 ~= nil then
-        self.txtAutoSummary1:setText(string.format("Diretriz: %s", ADUtils.getText("ad_goal_" .. goalName)))
+        self.txtAutoSummary1:setText(string.format("Modo: %s (NPCs Reais) | Campos: %d", modeName, #fields))
     end
     if self.txtAutoSummary2 ~= nil then
-        self.txtAutoSummary2:setText(string.format("Campos: %d  |  Ordens ativas: %d", #fields, #active))
+        self.txtAutoSummary2:setText(string.format("Ordens / NPCs ativos agora: %d", #active))
     end
     if self.txtAutoSummary3 ~= nil then
-        self.txtAutoSummary3:setText(string.format("Caixa: R$ %s  |  Dívida: R$ %s", ADUtils.formatMoney(ADUtils.getFarmMoney(farmId)), ADUtils.formatMoney(totals.loanBalance)))
+        self.txtAutoSummary3:setText(string.format("Frota: Plantio %s | Colheita %s | Carreta %s", plantOk, harvOk, trlOk))
     end
     if self.txtAutoSummary4 ~= nil then
-        self.txtAutoSummary4:setText(string.format("Lucro acumulado: R$ %s", ADUtils.formatMoney(totals.netProfit)))
+        self.txtAutoSummary4:setText(string.format("Caixa: R$ %s  |  Lucro: R$ %s",
+            ADUtils.formatMoney(ADUtils.getFarmMoney(farmId)), ADUtils.formatMoney(totals.netProfit)))
     end
 end
 
@@ -507,22 +530,30 @@ function ADDirectorScreen:onClickTabSettings() self:switchTab(6) end
 -- Auto (Caseiro) tab
 function ADDirectorScreen:onClickBuildCompleteFarm()
     ADAutopilotEvent.send(ADUtils.getLocalFarmId(), ADConstants.AUTO_ACTION.BUILD_COMPLETE_FARM, 0)
-    self:showFeedback("Caseiro construindo e ativando a fazenda completa!")
+    self:refreshAutoTab()
+    self:showFeedback("Comprando máquinas faltantes (com plataforma) e iniciando NPCs reais!")
 end
 function ADDirectorScreen:onClickToggleCaseiro()
-    ADAutopilotEvent.send(ADUtils.getLocalFarmId(), ADConstants.AUTO_ACTION.TOGGLE_CASEIRO, 0)
+    local farmId = ADUtils.getLocalFarmId()
+    ADAutopilotEvent.send(farmId, ADConstants.AUTO_ACTION.TOGGLE_CASEIRO, 0)
+    self:refreshAutoTab()
+    local on = (AutoDirector ~= nil and AutoDirector.manager ~= nil and AutoDirector.manager:getFarmSettings(farmId).caseiroEnabled)
+    self:showFeedback(on and "Caseiro LIGADO! NPCs reais assumindo seus campos." or "Caseiro DESLIGADO.")
 end
 function ADDirectorScreen:onClickGoalBalanced()
     ADAutopilotEvent.send(ADUtils.getLocalFarmId(), ADConstants.AUTO_ACTION.SET_CASEIRO_GOAL, ADConstants.CASEIRO_GOAL.BALANCED)
-    self:showFeedback("Diretriz: Equilibrado")
+    self:refreshAutoTab()
+    self:showFeedback("Estratégia: Guardar colheita no Silo da Fazenda.")
 end
 function ADDirectorScreen:onClickGoalProfit()
     ADAutopilotEvent.send(ADUtils.getLocalFarmId(), ADConstants.AUTO_ACTION.SET_CASEIRO_GOAL, ADConstants.CASEIRO_GOAL.PROFIT)
-    self:showFeedback("Diretriz: Lucro Máximo")
+    self:refreshAutoTab()
+    self:showFeedback("Estratégia: Guardar no Silo e vender no Pico de Preço.")
 end
 function ADDirectorScreen:onClickGoalExpand()
     ADAutopilotEvent.send(ADUtils.getLocalFarmId(), ADConstants.AUTO_ACTION.SET_CASEIRO_GOAL, ADConstants.CASEIRO_GOAL.EXPAND)
-    self:showFeedback("Diretriz: Expansão Rápida")
+    self:refreshAutoTab()
+    self:showFeedback("Estratégia: Vender agora e comprar novas terras automaticamente.")
 end
 
 -- New order tab

@@ -16,17 +16,17 @@
         <e k="ad_tab_admin" v="Admin" />
         <e k="ad_tab_settings" v="Config" />
 
-        <e k="ad_auto_hero_title" v="CASEIRO AUTÔNOMO &amp; CONSTRUIR FAZENDA COMPLETA" />
-        <e k="ad_auto_hero_desc" v="Compra terra (se precisar) e máquinas faltantes, ativa todas as automações e assume todos os campos como um caseiro real." />
-        <e k="ad_btn_build_farm" v="Construir Fazenda Completa" />
-        <e k="ad_btn_toggle_caseiro" v="Ativar / Pausar Caseiro" />
-        <e k="ad_btn_caseiro_start" v="Ativar Modo Caseiro" />
-        <e k="ad_btn_caseiro_pause" v="Pausar Modo Caseiro" />
-        <e k="ad_auto_goal_title" v="DIRETRIZ DO CASEIRO" />
-        <e k="ad_goal_BALANCED" v="Equilibrado (Lucro + Reserva)" />
-        <e k="ad_goal_PROFIT" v="Lucro Máximo (Esperar Pico de Preço)" />
-        <e k="ad_goal_EXPAND" v="Expansão Rápida (Vender e Comprar Terras)" />
-        <e k="ad_auto_summary_title" v="STATUS DA FAZENDA GERENCIADA" />
+        <e k="ad_auto_hero_title" v="CASEIRO AUTÔNOMO (100% REALISTA COM NPCs)" />
+        <e k="ad_auto_hero_desc" v="NPCs dirigem suas máquinas de verdade: preparam, plantam, colhem, levam na carreta e voltam para a sede." />
+        <e k="ad_btn_build_farm" v="Comprar Máquinas Faltantes" />
+        <e k="ad_btn_toggle_caseiro" v="Ligar / Desligar Caseiro" />
+        <e k="ad_btn_caseiro_start" v="Ligar Caseiro (NPCs Reais)" />
+        <e k="ad_btn_caseiro_pause" v="Desligar Caseiro" />
+        <e k="ad_auto_goal_title" v="O QUE FAZER COM A COLHEITA" />
+        <e k="ad_goal_BALANCED" v="1. Guardar no Silo da Fazenda" />
+        <e k="ad_goal_PROFIT" v="2. Guardar e Vender no Pico de Preço" />
+        <e k="ad_goal_EXPAND" v="3. Vender Agora e Comprar Terras" />
+        <e k="ad_auto_summary_title" v="RESUMO EM TEMPO REAL" />
 
         <e k="ad_label_field" v="Campo:" />
         <e k="ad_label_crop" v="Cultura:" />
@@ -137,6 +137,7 @@
         <e k="ad_state_WEEDING" v="Controlando Ervas Daninhas" />
         <e k="ad_state_LIMING" v="Aplicando Calcário" />
         <e k="ad_state_BALING" v="Recolhendo Fardos" />
+        <e k="ad_state_RETURNING_HOME" v="Voltando para a Sede" />
 
         <e k="ad_msg_no_fields" v="Sua fazenda ainda não possui campos próprios." />
         <e k="ad_msg_no_orders" v="Nenhuma ordem criada ainda. Use a aba Nova Ordem!" />

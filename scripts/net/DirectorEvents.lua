@@ -863,16 +863,33 @@ function ADAutopilotEvent:run(connection)
         ADAutopilotService.buildCompleteFarm(mgr, self.farmId, actor)
     elseif self.action == ADConstants.AUTO_ACTION.TOGGLE_CASEIRO then
         s.caseiroEnabled = not s.caseiroEnabled
-        mgr:addAudit(actor, "Caseiro: " .. (s.caseiroEnabled and "ATIVADO" or "DESATIVADO"))
-        mgr:addAlert("Caseiro: " .. (s.caseiroEnabled and "Ativo" or "Pausado"), s.caseiroEnabled and 3 or 1)
+        if s.caseiroEnabled then
+            s.logisticsMode = ADConstants.MODE.REALISTIC
+            s.allowContractor = false
+            s.autoRent = false
+            ADAutopilotService.runCaretakerTick(mgr, self.farmId)
+        end
+        mgr:addAudit(actor, "Caseiro: " .. (s.caseiroEnabled and "ATIVADO (Realista)" or "DESLIGADO"))
+        mgr:addAlert("Caseiro: " .. (s.caseiroEnabled and "Ativo (NPCs Reais)" or "Desligado"), s.caseiroEnabled and 3 or 1)
         mgr:broadcastFullSync()
     elseif self.action == ADConstants.AUTO_ACTION.SET_CASEIRO_GOAL then
         s.caseiroGoal = ADUtils.clamp(self.value, 1, 3)
-        if s.caseiroGoal == ADConstants.CASEIRO_GOAL.EXPAND then
-            s.autoExpand = true
+        s.autoExpand = (s.caseiroGoal == ADConstants.CASEIRO_GOAL.EXPAND)
+        local newSell = ADAutopilotService.getSellStrategyForGoal(s.caseiroGoal)
+        for _, o in pairs(mgr.orders) do
+            if o.farmId == self.farmId and o.autoRepeat
+                and o.state ~= ADConstants.STATE.COMPLETED
+                and o.state ~= ADConstants.STATE.CANCELLED
+            then
+                o.sellStrategy = newSell
+            end
         end
-        mgr:addAudit(actor, "Diretriz Caseiro: " .. (ADConstants.CASEIRO_GOAL_NAMES[s.caseiroGoal] or "BALANCED"))
+        mgr:addAudit(actor, "Estratégia Caseiro: " .. (ADConstants.CASEIRO_GOAL_NAMES[s.caseiroGoal] or "BALANCED"))
         mgr:broadcastFullSync()
+    end
+
+    if ADDirectorScreen ~= nil and ADDirectorScreen.instance ~= nil and ADDirectorScreen.instance.isOpen then
+        ADDirectorScreen.instance:refreshView()
     end
 end
 
