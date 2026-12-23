@@ -41,13 +41,14 @@ Mod **multiplayer-first** para **Farming Simulator 22** (`descVersion="80"`, v`1
 ### 3. Epic Games Store (Windows)
 1. Feche o Farming Simulator 22 se estiver aberto.
 2. Abra o **Explorador de Arquivos** (`Win + E`).
-3. Acesse a pasta:
+3. No menu lateral esquerdo, clique em **Documentos** (não precisa entrar em `C:\Users\...`).
+4. Abra a pasta **`My Games`** → **`FarmingSimulator2022`** → **`mods`**.
    ```text
-   C:\Users\SEU_USUARIO\Documents\My Games\FarmingSimulator2022\mods\
+   Documentos\My Games\FarmingSimulator2022\mods\
    ```
-   *(Se não existir, crie a pasta `mods`. Se usar OneDrive, procure dentro de `OneDrive\Documentos\My Games\FarmingSimulator2022\mods\`.)*
-4. Copie **`FS22_AutoDirector.zip`** para dentro dela.
-5. Abra o jogo pela **Epic Games Store**.
+   *(Se a pasta `mods` não existir dentro de `FarmingSimulator2022`, crie uma pasta com o nome exato `mods`. Em Windows em inglês a pasta `Documentos` aparece como `Documents`.)*
+5. Copie **`FS22_AutoDirector.zip`** para dentro de `mods`.
+6. Abra o jogo pela **Epic Games Store**.
 
 ---
 
