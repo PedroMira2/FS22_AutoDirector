@@ -238,15 +238,22 @@ function ADDirectorManager:createOrder(farmId, fieldId, cropName, cycleType, sel
         and workerName
         or ADUtils.getDefaultWorkerName(id)
 
+    local resolvedCycle = cycleType or ADConstants.CYCLE.FULL_CYCLE
+    local resolvedSell = sellStrategy or ADConstants.SELL.SELL_NOW
+    if resolvedCycle == ADConstants.CYCLE.SELL_FROM_SILO and resolvedSell == ADConstants.SELL.STORE_ONLY then
+        resolvedSell = ADConstants.SELL.SELL_NOW
+    end
+    local resolvedRepeat = (autoRepeat == true) and (resolvedCycle == ADConstants.CYCLE.FULL_CYCLE)
+
     local order = {
         id = id,
         farmId = farmId,
         fieldId = fieldId or 0,
         areaHa = areaHa,
         cropName = resolvedCrop,
-        cycleType = cycleType or ADConstants.CYCLE.FULL_CYCLE,
-        sellStrategy = sellStrategy or ADConstants.SELL.SELL_NOW,
-        autoRepeat = autoRepeat == true,
+        cycleType = resolvedCycle,
+        sellStrategy = resolvedSell,
+        autoRepeat = resolvedRepeat,
         workerName = assignedName,
         state = ADConstants.STATE.QUEUED,
         prevState = ADConstants.STATE.QUEUED,
@@ -255,6 +262,9 @@ function ADDirectorManager:createOrder(farmId, fieldId, cropName, cycleType, sel
         activeVehicleName = "-",
         usingRealJob = false,
         usingRealDeliver = false,
+        attachingPhase = false,
+        pendingImplementId = 0,
+        pendingRole = nil,
         deliverStationName = "",
         deliverPricePerLiter = 0,
         loadedOnTrailerLiters = 0,
@@ -398,6 +408,9 @@ function ADDirectorManager:releaseVehicle(order)
     order.activeVehicleName = "-"
     order.usingRealJob = false
     order.usingRealDeliver = false
+    order.attachingPhase = false
+    order.pendingImplementId = 0
+    order.pendingRole = nil
 end
 
 function ADDirectorManager:setOrderState(order, newState, progress, note)
@@ -464,13 +477,68 @@ function ADDirectorManager:roleForState(state)
     return nil, 1.0
 end
 
-function ADDirectorManager:beginFieldStage(order, settings, role, durationFactor)
+function ADDirectorManager:beginFieldStage(order, settings, role, durationFactor, preselectedVehicle)
     order.needsDispatch = false
-    local busy = self:getBusyVehicleIds()
-    local vehicle = ADFieldJobService.findIdleVehicleForRole(order.farmId, role, order.cropName, busy)
     local field = ADFieldJobService.getFieldById(order.fieldId)
+    local fx, fz = nil, nil
+    if field ~= nil then
+        fx, fz = ADFieldJobService.getFieldCenter(field)
+    end
 
-    if vehicle ~= nil and field ~= nil and settings.logisticsMode ~= ADConstants.MODE.MANAGER then
+    local busy = self:getBusyVehicleIds()
+    local match = nil
+    if preselectedVehicle ~= nil then
+        match = {
+            vehicle = preselectedVehicle,
+            needsAttach = false,
+            displayName = ADFieldJobService.getVehicleDisplayName(preselectedVehicle),
+        }
+    else
+        match = ADFieldJobService.findBestEquipmentForRole(
+            order.farmId, role, order.cropName, busy, fx, fz, true
+        )
+    end
+
+    local vehicle = match ~= nil and match.vehicle or nil
+
+    -- Handle unattached implement pairing (auto-attach if nearby, or drive over with AIJobGoTo)
+    if match ~= nil and match.needsAttach and match.implement ~= nil and field ~= nil and settings.logisticsMode ~= ADConstants.MODE.MANAGER then
+        local impl = match.implement
+        local pairDist = match.pairDistance or math.huge
+        if pairDist <= 30 then
+            local attached, aErr = ADFieldJobService.tryAttachImplement(vehicle, impl, order.farmId)
+            if attached then
+                ADUtils.log("Order #%d auto-attached %s to %s", order.id,
+                    ADFieldJobService.getVehicleDisplayName(impl), ADFieldJobService.getVehicleDisplayName(vehicle))
+                order.lastNote = ADUtils.formatText("ad_msg_attached_impl", ADFieldJobService.getVehicleDisplayName(impl))
+                match.needsAttach = false
+            else
+                ADUtils.warn("Order #%d could not auto-attach %s: %s", order.id,
+                    ADFieldJobService.getVehicleDisplayName(impl), tostring(aErr))
+            end
+        else
+            local ix, _, iz = ADFieldJobService.getEntityWorldPos(impl)
+            if ix ~= nil and iz ~= nil then
+                local goJob, goErr = ADFieldJobService.startGoToJob(vehicle, ix, iz, 0, order.farmId)
+                if goJob ~= nil then
+                    order.activeVehicleId = vehicle.id or 0
+                    order.activeVehicleName = match.displayName
+                    order.attachingPhase = true
+                    order.pendingImplementId = impl.id or 0
+                    order.pendingRole = role
+                    order.usingRealJob = false
+                    order.stageTimerMs = 0
+                    order.lastNote = ADUtils.formatText("ad_msg_going_to_impl", ADFieldJobService.getVehicleDisplayName(impl))
+                    self.dirty = true
+                    return true
+                else
+                    ADUtils.warn("Order #%d AIJobGoTo to implement failed: %s", order.id, tostring(goErr))
+                end
+            end
+        end
+    end
+
+    if vehicle ~= nil and field ~= nil and not (match ~= nil and match.needsAttach) and not (match ~= nil and match.missingHeader) and settings.logisticsMode ~= ADConstants.MODE.MANAGER then
         -- Top up herbicide if spraying weeds with a non-mechanical sprayer
         if role == "WEED" and not ADFieldJobService.isMechanicalWeeder(vehicle) then
             local okHerb, _, _, hCost = ADLogisticsService.acquireAndLoadSupply(
@@ -488,12 +556,21 @@ function ADDirectorManager:beginFieldStage(order, settings, role, durationFactor
             order.activeVehicleId = vehicle.id or 0
             order.activeVehicleName = ADFieldJobService.getVehicleDisplayName(vehicle)
             order.usingRealJob = true
+            order.attachingPhase = false
+            order.pendingImplementId = 0
+            order.pendingRole = nil
             order.stageTimerMs = 0
             order.lastNote = order.activeVehicleName
             self.dirty = true
             return true
         else
-            ADUtils.warn("Order #%d real AIJobFieldWork (%s) fallback reason: %s", order.id, role, tostring(err))
+            ADUtils.warn("Order #%d real AIJobFieldWork (%s) failed: %s", order.id, role, tostring(err))
+            -- In HYBRID/REALISTIC without contractor fallback, surface the REAL AI error!
+            if settings.logisticsMode ~= ADConstants.MODE.MANAGER and not settings.allowContractor then
+                local realMsg = ADUtils.formatText("ad_msg_ai_failed", role, tostring(err))
+                self:setOrderState(order, ADConstants.STATE.ERROR, order.progress, realMsg)
+                return false
+            end
         end
     end
 
@@ -524,6 +601,23 @@ function ADDirectorManager:beginFieldStage(order, settings, role, durationFactor
     if role == "WEED" then
         order.weedDone = true
         self:setOrderState(order, ADConstants.STATE.WAITING_GROWTH, order.progress, "Weed skipped")
+        return false
+    end
+
+    -- For optional FERTILIZING without a sprayer/spreader, skip gracefully so the planted crop still grows!
+    if role == "FERTILIZE" then
+        order.fertPasses = math.max(order.fertPasses or 0, 2)
+        if order.cycleType == ADConstants.CYCLE.PLANT_ONLY then
+            self:finishOrderOrRepeat(order, ADUtils.getText("ad_msg_fert_skipped"))
+        else
+            self:setOrderState(order, ADConstants.STATE.WAITING_GROWTH, 58, ADUtils.getText("ad_msg_fert_skipped"))
+        end
+        return false
+    end
+
+    if match ~= nil and match.missingHeader then
+        self:setOrderState(order, ADConstants.STATE.ERROR, order.progress,
+            ADUtils.formatText("ad_msg_ai_failed", role, "missing_header"))
         return false
     end
 
@@ -559,8 +653,13 @@ function ADDirectorManager:tryStartRealDelivery(order, settings)
     if settings.logisticsMode == ADConstants.MODE.MANAGER then
         return false
     end
+    local field = ADFieldJobService.getFieldById(order.fieldId)
+    local fx, fz = nil, nil
+    if field ~= nil then
+        fx, fz = ADFieldJobService.getFieldCenter(field)
+    end
     local busy = self:getBusyVehicleIds()
-    local trailerVeh = ADFieldJobService.findIdleVehicleForRole(order.farmId, "TRAILER", order.cropName, busy)
+    local trailerVeh = ADFieldJobService.findIdleVehicleForRole(order.farmId, "TRAILER", order.cropName, busy, fx, fz, true)
     if trailerVeh == nil then
         return false
     end
@@ -632,6 +731,45 @@ function ADDirectorManager:processOrder(order, dtMs)
         else
             order.needsDispatch = false
         end
+    end
+
+    -- Monitor active AIJobGoTo trip to fetch & auto-attach an unattached implement
+    if order.attachingPhase and order.activeVehicleId > 0 then
+        self:chargeStageWage(order, dtMs, settings)
+        order.stageTimerMs = order.stageTimerMs + dtMs
+        local vehicle = ADFieldJobService.getVehicleById(order.activeVehicleId)
+        local impl = ADFieldJobService.getVehicleById(order.pendingImplementId)
+        local pendingRole = order.pendingRole or self:roleForState(st)
+        if vehicle == nil or impl == nil then
+            self:releaseVehicle(order)
+            self:beginFieldStage(order, settings, pendingRole, 1.0)
+            return
+        end
+        local vx, _, vz = ADFieldJobService.getEntityWorldPos(vehicle)
+        local ix, _, iz = ADFieldJobService.getEntityWorldPos(impl)
+        local dist = ADFieldJobService.getDistance2D(vx, vz, ix, iz)
+        local isAI = vehicle.getIsAIActive ~= nil and vehicle:getIsAIActive() or false
+        if dist <= 30 or not isAI then
+            if isAI then
+                ADFieldJobService.stopVehicleAI(vehicle)
+            end
+            local attached, aErr = ADFieldJobService.tryAttachImplement(vehicle, impl, order.farmId)
+            order.attachingPhase = false
+            order.pendingImplementId = 0
+            order.pendingRole = nil
+            if attached then
+                ADUtils.log("Order #%d arrived & attached %s to %s", order.id,
+                    ADFieldJobService.getVehicleDisplayName(impl), ADFieldJobService.getVehicleDisplayName(vehicle))
+                self:beginFieldStage(order, settings, pendingRole, 1.0, vehicle)
+            else
+                ADUtils.warn("Order #%d arrived but could not attach %s: %s", order.id,
+                    ADFieldJobService.getVehicleDisplayName(impl), tostring(aErr))
+                self:releaseVehicle(order)
+                self:setOrderState(order, ADConstants.STATE.ERROR, order.progress,
+                    ADUtils.formatText("ad_msg_ai_failed", tostring(pendingRole), tostring(aErr)))
+            end
+        end
+        return
     end
 
     -- Monitor active REAL AIJobDeliver trailer trip
@@ -727,13 +865,20 @@ function ADDirectorManager:processOrder(order, dtMs)
             end
             local stoppedTooEarly = (order.stageTimerMs < ADConstants.MIN_REAL_STAGE_MS) or stillHarvestable
 
-            if stoppedTooEarly and (order.retryCount or 0) < ADConstants.MAX_STAGE_RETRIES then
-                order.retryCount = (order.retryCount or 0) + 1
+            if stoppedTooEarly then
+                if (order.retryCount or 0) < ADConstants.MAX_STAGE_RETRIES then
+                    order.retryCount = (order.retryCount or 0) + 1
+                    self:releaseVehicle(order)
+                    local role, durFactor = self:roleForState(st)
+                    ADUtils.log("Order #%d (%s) stopped early / crop remains; auto-retry %d/%d",
+                        order.id, ADConstants.getStateName(st), order.retryCount, ADConstants.MAX_STAGE_RETRIES)
+                    self:beginFieldStage(order, settings, role, durFactor)
+                    return
+                end
+                -- Retries exhausted on a stage that didn't finish: DO NOT falsely advance!
                 self:releaseVehicle(order)
-                local role, durFactor = self:roleForState(st)
-                ADUtils.log("Order #%d (%s) stopped early / crop remains; auto-retry %d/%d",
-                    order.id, ADConstants.getStateName(st), order.retryCount, ADConstants.MAX_STAGE_RETRIES)
-                self:beginFieldStage(order, settings, role, durFactor)
+                self:setOrderState(order, ADConstants.STATE.ERROR, order.progress,
+                    ADUtils.formatText("ad_msg_ai_stopped", ADConstants.getStateName(st)))
                 return
             end
 
@@ -799,15 +944,26 @@ function ADDirectorManager:processOrder(order, dtMs)
                     return
                 end
 
+                local fx, fz = nil, nil
+                if field ~= nil then
+                    fx, fz = ADFieldJobService.getFieldCenter(field)
+                end
                 local busy = self:getBusyVehicleIds()
-                local idleSower = ADFieldJobService.findIdleVehicleForRole(order.farmId, "PLANT", order.cropName, busy)
-                local canDirectDrill = ADFieldJobService.isDirectDrillVehicle(idleSower)
+                local plantMatch = ADFieldJobService.findBestEquipmentForRole(order.farmId, "PLANT", order.cropName, busy, fx, fz, true)
+                local canDirectDrill = false
+                if plantMatch ~= nil then
+                    if plantMatch.implement ~= nil then
+                        canDirectDrill = ADFieldJobService.isDirectDrillVehicle(plantMatch.implement)
+                    else
+                        canDirectDrill = ADFieldJobService.isDirectDrillVehicle(plantMatch.vehicle)
+                    end
+                end
 
                 if info.needsSoilPrep and not canDirectDrill then
                     self:setOrderState(order, ADConstants.STATE.PREPARE_SOIL, 8, "")
                     self:beginFieldStage(order, settings, "SOIL_PREP", 0.8)
                 else
-                    local note = canDirectDrill and "Direct Drill" or ""
+                    local note = canDirectDrill and "Direct Drill" or (info.isAlreadyWorked and "Soil OK" or "")
                     self:setOrderState(order, ADConstants.STATE.RESUPPLY_SEED, 18, note)
                 end
             end
@@ -833,12 +989,23 @@ function ADDirectorManager:processOrder(order, dtMs)
             self:setOrderState(order, ADConstants.STATE.WAITING_SEASON, 18, ADUtils.getFillTypeTitle(order.cropName))
             return
         end
+        local field = ADFieldJobService.getFieldById(order.fieldId)
+        local fx, fz = nil, nil
+        if field ~= nil then
+            fx, fz = ADFieldJobService.getFieldCenter(field)
+        end
+        local busy = self:getBusyVehicleIds()
+        local match = ADFieldJobService.findBestEquipmentForRole(order.farmId, "PLANT", order.cropName, busy, fx, fz, true)
+        -- Prevent phantom seed purchase when no sower exists and Contractor/Manager mode is off!
+        if match == nil and settings.logisticsMode ~= ADConstants.MODE.MANAGER and not settings.allowContractor then
+            self:setOrderState(order, ADConstants.STATE.ERROR, order.progress, ADUtils.getText("ad_msg_no_machine"))
+            return
+        end
+        local targetFillVeh = (match ~= nil and (match.implement or match.vehicle)) or nil
         local profile = ADConstants.getCropProfile(order.cropName)
         local needed = order.areaHa * profile.seedPerHa
-        local busy = self:getBusyVehicleIds()
-        local sower = ADFieldJobService.findIdleVehicleForRole(order.farmId, "PLANT", order.cropName, busy)
         local ok, pulled, bought, cost, reason = ADLogisticsService.acquireAndLoadSupply(
-            order.farmId, { "SEEDS" }, needed, sower, settings.freightPct
+            order.farmId, { "SEEDS" }, needed, targetFillVeh, settings.freightPct
         )
         if not ok then
             local msg = reason == "no_money" and ADUtils.getText("ad_msg_no_money") or tostring(reason)
@@ -848,7 +1015,8 @@ function ADDirectorManager:processOrder(order, dtMs)
         order.seedCost = order.seedCost + cost
         local note = string.format("Silo:%dL / Loja:%dL", math.floor(pulled), math.floor(bought))
         self:setOrderState(order, ADConstants.STATE.PLANTING, 25, note)
-        self:beginFieldStage(order, settings, "PLANT", 0.9)
+        local preVeh = (match ~= nil and not match.needsAttach) and match.vehicle or nil
+        self:beginFieldStage(order, settings, "PLANT", 0.9, preVeh)
 
     elseif st == ADConstants.STATE.PLANTING then
         self:chargeStageWage(order, dtMs, settings)
@@ -861,12 +1029,28 @@ function ADDirectorManager:processOrder(order, dtMs)
         end
 
     elseif st == ADConstants.STATE.RESUPPLY_FERT then
+        local field = ADFieldJobService.getFieldById(order.fieldId)
+        local fx, fz = nil, nil
+        if field ~= nil then
+            fx, fz = ADFieldJobService.getFieldCenter(field)
+        end
+        local busy = self:getBusyVehicleIds()
+        local match = ADFieldJobService.findBestEquipmentForRole(order.farmId, "FERTILIZE", order.cropName, busy, fx, fz, true)
+        -- If no sprayer/spreader exists and Contractor/Manager mode is off, skip optional fertilization gracefully!
+        if match == nil and settings.logisticsMode ~= ADConstants.MODE.MANAGER and not settings.allowContractor then
+            order.fertPasses = math.max(order.fertPasses or 0, 2)
+            if order.cycleType == ADConstants.CYCLE.PLANT_ONLY then
+                self:finishOrderOrRepeat(order, ADUtils.getText("ad_msg_fert_skipped"))
+            else
+                self:setOrderState(order, ADConstants.STATE.WAITING_GROWTH, 58, ADUtils.getText("ad_msg_fert_skipped"))
+            end
+            return
+        end
+        local targetFillVeh = (match ~= nil and (match.implement or match.vehicle)) or nil
         local profile = ADConstants.getCropProfile(order.cropName)
         local needed = order.areaHa * profile.fertPerHa
-        local busy = self:getBusyVehicleIds()
-        local sprayer = ADFieldJobService.findIdleVehicleForRole(order.farmId, "FERTILIZE", order.cropName, busy)
         local ok, pulled, bought, cost, reason, usedType = ADLogisticsService.acquireAndLoadSupply(
-            order.farmId, { "FERTILIZER", "LIQUIDFERTILIZER" }, needed, sprayer, settings.freightPct
+            order.farmId, { "FERTILIZER", "LIQUIDFERTILIZER" }, needed, targetFillVeh, settings.freightPct
         )
         if not ok then
             local msg = reason == "no_money" and ADUtils.getText("ad_msg_no_money") or tostring(reason)
@@ -876,7 +1060,8 @@ function ADDirectorManager:processOrder(order, dtMs)
         order.fertilizerCost = order.fertilizerCost + cost
         local note = string.format("%s S:%dL L:%dL", ADUtils.getFillTypeTitle(usedType or "FERTILIZER"), math.floor(pulled), math.floor(bought))
         self:setOrderState(order, ADConstants.STATE.FERTILIZING, 46, note)
-        self:beginFieldStage(order, settings, "FERTILIZE", 0.6)
+        local preVeh = (match ~= nil and not match.needsAttach) and match.vehicle or nil
+        self:beginFieldStage(order, settings, "FERTILIZE", 0.6, preVeh)
 
     elseif st == ADConstants.STATE.FERTILIZING then
         self:chargeStageWage(order, dtMs, settings)
@@ -1284,6 +1469,9 @@ function ADDirectorManager:loadFromSavegame(savegameDirectory)
                 activeVehicleName = "-",
                 usingRealJob = false,
                 usingRealDeliver = false,
+                attachingPhase = false,
+                pendingImplementId = 0,
+                pendingRole = nil,
                 deliverStationName = "",
                 deliverPricePerLiter = 0,
                 loadedOnTrailerLiters = 0,
