@@ -47,11 +47,24 @@ function ADFieldJobService.getFieldOwnerFarmId(field)
     if field == nil then
         return 0
     end
-    if field.farmland ~= nil and field.farmland.farmId ~= nil then
-        return field.farmland.farmId
-    end
-    local wx, wz = ADFieldJobService.getFieldCenter(field)
+    -- Official FS22 API: field.farmland.id -> g_farmlandManager:getFarmlandOwner(farmlandId)
     if g_farmlandManager ~= nil then
+        if field.farmland ~= nil and field.farmland.id ~= nil and g_farmlandManager.getFarmlandOwner ~= nil then
+            local ok, owner = pcall(g_farmlandManager.getFarmlandOwner, g_farmlandManager, field.farmland.id)
+            if ok and owner ~= nil then
+                return owner
+            end
+        end
+        local wx, wz = ADFieldJobService.getFieldCenter(field)
+        if g_farmlandManager.getFarmlandIdAtWorldPosition ~= nil and g_farmlandManager.getFarmlandOwner ~= nil then
+            local okId, flId = pcall(g_farmlandManager.getFarmlandIdAtWorldPosition, g_farmlandManager, wx, wz)
+            if okId and flId ~= nil and flId > 0 then
+                local okOwn, owner = pcall(g_farmlandManager.getFarmlandOwner, g_farmlandManager, flId)
+                if okOwn and owner ~= nil then
+                    return owner
+                end
+            end
+        end
         if g_farmlandManager.getFarmlandOwnerAtWorldPosition ~= nil then
             local ok, owner = pcall(function()
                 return g_farmlandManager:getFarmlandOwnerAtWorldPosition(wx, wz)
@@ -60,15 +73,10 @@ function ADFieldJobService.getFieldOwnerFarmId(field)
                 return owner
             end
         end
-        if g_farmlandManager.getFarmlandIdAtWorldPosition ~= nil and g_farmlandManager.getFarmlandOwner ~= nil then
-            local okId, flId = pcall(g_farmlandManager.getFarmlandIdAtWorldPosition, g_farmlandManager, wx, wz)
-            if okId and flId ~= nil and flId > 0 then
-                local okOwner, owner = pcall(g_farmlandManager.getFarmlandOwner, g_farmlandManager, flId)
-                if okOwner and owner ~= nil then
-                    return owner
-                end
-            end
-        end
+    end
+    -- Direct fallback if a custom map populates farmland.farmId
+    if field.farmland ~= nil and field.farmland.farmId ~= nil then
+        return field.farmland.farmId
     end
     return 0
 end

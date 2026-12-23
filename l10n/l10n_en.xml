@@ -5,13 +5,28 @@
         <e k="input_AUTODIRECTOR_TOGGLE_HUD" v="Auto Director: Toggle HUD" />
 
         <e k="ad_title" v="AUTONOMOUS FARM DIRECTOR" />
-        <e k="ad_subtitle" v="Full employee, fleet, and crop-cycle automation (Multiplayer)" />
+        <e k="ad_subtitle" v="Full automation, chauffeur, finance, achievements &amp; admin (Multiplayer)" />
         <e k="ad_close" v="Close" />
 
+        <e k="ad_tab_auto" v="Auto" />
         <e k="ad_tab_new" v="New Order" />
-        <e k="ad_tab_orders" v="Active Orders" />
-        <e k="ad_tab_fleet" v="Fleet &amp; Finance" />
+        <e k="ad_tab_orders" v="Orders" />
+        <e k="ad_tab_fleet" v="Fleet &amp; AI" />
+        <e k="ad_tab_finance" v="Finance" />
+        <e k="ad_tab_admin" v="Admin" />
         <e k="ad_tab_settings" v="Settings" />
+
+        <e k="ad_auto_hero_title" v="AUTONOMOUS CARETAKER &amp; COMPLETE FARM BUILDER" />
+        <e k="ad_auto_hero_desc" v="Buys starter land (if needed) and missing fleet, enables full automation, and manages every field continuously." />
+        <e k="ad_btn_build_farm" v="Build Complete Farm" />
+        <e k="ad_btn_toggle_caseiro" v="Start / Pause Caretaker" />
+        <e k="ad_btn_caseiro_start" v="Enable Caretaker Mode" />
+        <e k="ad_btn_caseiro_pause" v="Pause Caretaker Mode" />
+        <e k="ad_auto_goal_title" v="CARETAKER STRATEGY" />
+        <e k="ad_goal_BALANCED" v="Balanced (Profit + Reserve)" />
+        <e k="ad_goal_PROFIT" v="Max Profit (Wait for Peak Price)" />
+        <e k="ad_goal_EXPAND" v="Fast Expansion (Sell &amp; Buy Land)" />
+        <e k="ad_auto_summary_title" v="MANAGED FARM STATUS" />
 
         <e k="ad_label_field" v="Field:" />
         <e k="ad_label_crop" v="Crop:" />
@@ -21,29 +36,47 @@
         <e k="ad_label_repeat" v="Auto-Repeat Cycle:" />
         <e k="ad_label_field_info" v="Current field status:" />
 
-        <e k="ad_label_logistics_mode" v="Logistics Mode:" />
-        <e k="ad_label_max_workers" v="Max Concurrent Employees:" />
-        <e k="ad_label_hourly_wage" v="Hourly Wage ($):" />
-        <e k="ad_label_freight_pct" v="Freight / Delivery Fee (%):" />
-        <e k="ad_label_contractor" v="Allow External Contractor (if machine missing):" />
-        <e k="ad_label_double_fert" v="Auto Double-Fertilization (+100% yield):" />
-        <e k="ad_label_auto_weed" v="Automatic Weed Control:" />
-        <e k="ad_label_auto_maint" v="Auto-Refuel &amp; Auto-Repair Vehicles:" />
-        <e k="ad_label_auto_animals" v="Auto Animal &amp; Greenhouse Care:" />
-        <e k="ad_label_show_hud" v="Show On-Screen Status HUD:" />
+        <e k="ad_templates_title" v="QUICK TEMPLATES (1 CLICK)" />
+        <e k="ad_btn_save_template" v="Save Template" />
 
-        <e k="ad_fleet_section_machines" v="FARM FLEET READINESS (IDLE / TOTAL)" />
-        <e k="ad_fleet_section_market" v="SILO STOCK &amp; BEST MARKET PRICES" />
-        <e k="ad_fleet_section_finance" v="DIRECTOR FINANCIAL SUMMARY" />
-        <e k="ad_role_SOIL_PREP" v="Soil Prep (Plow/Cultivator)" />
-        <e k="ad_role_PLANT" v="Planting (Sower/Planter)" />
-        <e k="ad_role_FERTILIZE" v="Fertilizing (Sprayer/Spreader)" />
-        <e k="ad_role_WEED" v="Weed Control (Weeder/Sprayer)" />
-        <e k="ad_role_HARVEST" v="Harvesting (Combine)" />
-        <e k="ad_role_TRAILER" v="Transport (Tractor/Truck + Trailer)" />
+        <e k="ad_label_logistics_mode" v="Logistics Mode:" />
+        <e k="ad_label_max_workers" v="Max Workers:" />
+        <e k="ad_label_hourly_wage" v="Hourly Wage ($):" />
+        <e k="ad_label_freight_pct" v="Freight (%):" />
+        <e k="ad_label_subsidy" v="Co-op Subsidy (%):" />
+        <e k="ad_label_contractor" v="External Contractor:" />
+        <e k="ad_label_auto_rent" v="Auto-Rent Machine:" />
+        <e k="ad_label_double_fert" v="2nd Fertilize (+100%):" />
+        <e k="ad_label_auto_weed" v="Auto Weed Control:" />
+        <e k="ad_label_auto_lime" v="Auto Lime:" />
+        <e k="ad_label_auto_maint" v="Auto Fuel/Repair:" />
+        <e k="ad_label_auto_animals" v="Animals &amp; Greenh.:" />
+        <e k="ad_label_auto_prod" v="Auto-Sell Factories:" />
+        <e k="ad_label_auto_expand" v="Auto-Expand Fields:" />
+        <e k="ad_label_rotation" v="Crop Rotation:" />
+        <e k="ad_label_show_hud" v="Show On-Screen HUD:" />
+
+        <e k="ad_fleet_section_machines" v="FARM FLEET (IDLE / TOTAL)" />
+        <e k="ad_fleet_section_market" v="SILO &amp; BEST PRICES" />
+        <e k="ad_fleet_section_finance" v="FARM FINANCIAL SUMMARY" />
+        <e k="ad_ranking_title" v="EMPLOYEE PROFIT RANKING" />
+        <e k="ad_fleet_controls_title" v="CHAUFFEUR, CONVOY &amp; FLEET" />
+        <e k="ad_loan_section_title" v="SMART BANK, EXPANSION &amp; FACTORIES" />
+        <e k="ad_admin_money_title" v="ECONOMY &amp; ACHIEVEMENTS (ADMIN)" />
+        <e k="ad_admin_world_title" v="TIME &amp; WEATHER (ADMIN)" />
+        <e k="ad_audit_title" v="MULTIPLAYER AUDIT LOG" />
+        <e k="ad_label_speed" v="Fleet Speed Limit:" />
+
+        <e k="ad_role_SOIL_PREP" v="Soil Prep (Plow/Cult)" />
+        <e k="ad_role_PLANT" v="Planting (Sower)" />
+        <e k="ad_role_FERTILIZE" v="Fertilize/Lime" />
+        <e k="ad_role_WEED" v="Weeding (Weeder)" />
+        <e k="ad_role_HARVEST" v="Harvest (Combine)" />
+        <e k="ad_role_TRAILER" v="Trailer (Transport)" />
 
         <e k="ad_btn_create" v="Create Order" />
         <e k="ad_btn_save_settings" v="Save Settings" />
+        <e k="ad_btn_teleport" v="Enter" />
         <e k="ad_btn_pause" v="Pause" />
         <e k="ad_btn_resume" v="Resume" />
         <e k="ad_btn_cancel" v="Cancel" />
@@ -52,6 +85,20 @@
         <e k="ad_btn_prev_page" v="Previous" />
         <e k="ad_btn_next_page" v="Next" />
         <e k="ad_btn_clear_done" v="Clear Finished" />
+        <e k="ad_btn_chauffeur_shop" v="Chauffeur -> Shop" />
+        <e k="ad_btn_chauffeur_silo" v="Chauffeur -> Silo" />
+        <e k="ad_btn_follow_toggle" v="Toggle Convoy" />
+        <e k="ad_btn_park_idle" v="Park Idle Vehicles" />
+        <e k="ad_btn_loan_borrow" v="Borrow +100k" />
+        <e k="ad_btn_loan_repay" v="Repay -100k" />
+        <e k="ad_btn_loan_settle" v="Settle Full Debt" />
+        <e k="ad_btn_buy_field" v="Buy Cheapest Field" />
+        <e k="ad_btn_sell_prod" v="Sell Factories Now" />
+        <e k="ad_btn_unlock_ach" v="Unlock All Native Achievements" />
+        <e k="ad_btn_skip_night" v="Skip Night" />
+        <e k="ad_btn_weather_sun" v="Weather: Sun" />
+        <e k="ad_btn_weather_rain" v="Weather: Rain" />
+        <e k="ad_btn_clear_alerts" v="Clear HUD Alerts" />
 
         <e k="ad_bool_yes" v="Yes" />
         <e k="ad_bool_no" v="No" />
@@ -61,14 +108,15 @@
         <e k="ad_cycle_PLANT_ONLY" v="Plant and Fertilize Only" />
         <e k="ad_cycle_HARVEST_ONLY" v="Harvest Only" />
         <e k="ad_cycle_SELL_FROM_SILO" v="Sell Existing Silo Stock" />
+        <e k="ad_cycle_BALE_AND_COLLECT" v="Collect/Sell Farm Bales" />
 
         <e k="ad_sell_SELL_NOW" v="Sell Immediately (Best Station)" />
         <e k="ad_sell_STORE_ONLY" v="Store in Farm Silo" />
         <e k="ad_sell_SELL_BEST_MONTH" v="Hold and Sell at Peak Price" />
 
-        <e k="ad_mode_HYBRID" v="Hybrid (Realistic + Safe Fallback)" />
-        <e k="ad_mode_REALISTIC" v="Realistic (Real Vehicles Only)" />
-        <e k="ad_mode_MANAGER" v="Manager (Direct Stable Logistics)" />
+        <e k="ad_mode_HYBRID" v="Hybrid" />
+        <e k="ad_mode_REALISTIC" v="Realistic" />
+        <e k="ad_mode_MANAGER" v="Manager" />
 
         <e k="ad_state_QUEUED" v="Queued" />
         <e k="ad_state_PREPARE_SOIL" v="Preparing Soil" />
@@ -87,6 +135,8 @@
         <e k="ad_state_ERROR" v="Attention / Waiting" />
         <e k="ad_state_WAITING_SEASON" v="Waiting for Planting Season" />
         <e k="ad_state_WEEDING" v="Controlling Weeds" />
+        <e k="ad_state_LIMING" v="Applying Lime" />
+        <e k="ad_state_BALING" v="Collecting Bales" />
 
         <e k="ad_msg_no_fields" v="Your farm does not own any fields yet." />
         <e k="ad_msg_no_orders" v="No orders created yet. Use the New Order tab!" />
@@ -99,10 +149,11 @@
         <e k="ad_msg_plant_done" v="Planting and fertilizing completed." />
         <e k="ad_msg_settings_saved" v="Farm settings saved." />
         <e k="ad_msg_no_permission" v="You do not have permission to manage this farm." />
+        <e k="ad_msg_admin_only" v="Only Server Admin / Host can run this command." />
         <e k="ad_msg_field_not_owned" v="This field does not belong to your farm." />
-        <e k="ad_msg_no_money" v="Insufficient funds to purchase supplies." />
-        <e k="ad_msg_no_machine" v="No idle compatible machine found (enable Contractor or free a vehicle)." />
-        <e k="ad_msg_no_trailer" v="No idle trailer found for delivery (Realistic mode)." />
+        <e k="ad_msg_no_money" v="Insufficient funds for this operation." />
+        <e k="ad_msg_no_machine" v="No idle compatible machine (enable Contractor or Auto-Rent)." />
+        <e k="ad_msg_no_trailer" v="No idle trailer found (Realistic mode)." />
         <e k="ad_msg_ai_failed" v="Failed to start AI (%s): %s" />
         <e k="ad_msg_ai_stopped" v="AI stopped early (%s). Check the machine and field." />
         <e k="ad_msg_going_to_impl" v="Driving to implement: %s" />
@@ -111,6 +162,7 @@
         <e k="ad_msg_na_silo" v="N/A (uses farm silo)" />
         <e k="ad_msg_na_no_harvest" v="N/A (no harvest)" />
         <e k="ad_msg_na_only_full" v="N/A (Full Cycle only)" />
+        <e k="ad_msg_na_bales" v="N/A (farm bales)" />
         <e k="ad_msg_detected_crop" v="%s (in field)" />
         <e k="ad_msg_sold" v="%s sold %d L of %s at %s (+$%d)." />
         <e k="ad_msg_stored" v="%s stored %d L of %s in the farm silo." />

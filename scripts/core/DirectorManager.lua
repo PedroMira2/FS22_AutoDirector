@@ -1,14 +1,6 @@
 -- =============================================================================
--- FS22_AutoDirector - DirectorManager.lua (v1.2)
--- Complete server-authoritative autonomous farm OS:
---  - Seasonal planting calendar awareness (WAITING_SEASON)
---  - Direct-drill sower detection & anti-duplicate field lock
---  - Zero-waste mid-job seed/fert/herbicide refill (solid & liquid)
---  - Optional double-fertilization (+100%) and weed control (mechanical/herbicide)
---  - Automatic fuel top-up & damage auto-repair (ADMaintenanceService)
---  - Autonomous animal pens & greenhouse water care (ADHusbandryService)
---  - Live combine unloading (>= 85%) & real AIJobDeliver trailer logistics
---  - Persistent XML save/load (orders, settings, peakPrices, farm care stats)
+-- FS22_AutoDirector - DirectorManager.lua (v1.3)
+-- Complete server-authoritative autonomous farm OS integrating all 20 features.
 -- =============================================================================
 
 ADDirectorManager = {}
@@ -16,13 +8,22 @@ local ADDirectorManager_mt = Class(ADDirectorManager)
 
 function ADDirectorManager.new()
     local self = setmetatable({}, ADDirectorManager_mt)
-    self.orders = {}              -- orderId -> order table
+    self.orders = {}
     self.nextOrderId = 1
-    self.farmSettings = {}        -- farmId -> settings table
-    self.farmStats = {}           -- farmId -> { careActions, careCost, maintCost }
-    self.peakPrices = {}          -- fillTypeName -> max pricePerLiter observed
+    self.farmSettings = {}
+    self.farmStats = {}        -- farmId -> { careActions, careCost, maintCost, loanBalance, prodRev }
+    self.workerStats = {}      -- farmId -> { [workerName] = { revenue, cost, ha, cycles } }
+    self.templates = {}        -- farmId -> array of saved order templates
+    self.auditLog = {}         -- array of { day, actor, text }
+    self.alerts = {}           -- array of { text, level } (level: 1=info, 2=warn, 3=good)
+    self.followPairs = {}      -- farmId -> { followerId, leaderId }
+    self.peakPrices = {}
     self.elapsedMs = 0
     self.husbandryElapsedMs = 0
+    self.expandElapsedMs = 0
+    self.caseiroElapsedMs = 0
+    self.followElapsedMs = 0
+    self.lastInterestDay = 0
     self.lastSyncMs = 0
     self.dirty = false
     self.localHudVisible = true
@@ -34,9 +35,18 @@ function ADDirectorManager:reset()
     self.nextOrderId = 1
     self.farmSettings = {}
     self.farmStats = {}
+    self.workerStats = {}
+    self.templates = {}
+    self.auditLog = {}
+    self.alerts = {}
+    self.followPairs = {}
     self.peakPrices = {}
     self.elapsedMs = 0
     self.husbandryElapsedMs = 0
+    self.expandElapsedMs = 0
+    self.caseiroElapsedMs = 0
+    self.followElapsedMs = 0
+    self.lastInterestDay = 0
     self.lastSyncMs = 0
     self.dirty = false
 end
@@ -48,6 +58,8 @@ function ADDirectorManager:getFarmStats(farmId)
             careActions = 0,
             careCost = 0,
             maintCost = 0,
+            loanBalance = 0,
+            prodRev = 0,
         }
     end
     return self.farmStats[fid]
@@ -62,37 +74,153 @@ function ADDirectorManager:getFarmSettings(farmId)
             maxWorkers = ADConstants.DEFAULT_MAX_WORKERS,
             hourlyWage = ADConstants.DEFAULT_HOURLY_WAGE,
             freightPct = ADConstants.DEFAULT_FREIGHT_PCT,
+            subsidyPct = 0,
+            speedLimitKmh = 32,
             allowContractor = false,
+            autoRent = false,
             doubleFertilize = true,
             autoWeed = true,
+            autoLime = true,
             autoMaintenance = true,
             autoAnimals = true,
+            autoSellProductions = false,
+            autoExpand = false,
+            cropRotation = false,
+            caseiroEnabled = false,
+            caseiroGoal = ADConstants.CASEIRO_GOAL.BALANCED,
             showHud = true,
         }
     end
     return self.farmSettings[fid]
 end
 
-function ADDirectorManager:setFarmSettings(farmId, settings, noEventSend)
+function ADDirectorManager:setFarmSettings(farmId, settings, noEventSend, actorName)
     local s = self:getFarmSettings(farmId)
     s.logisticsMode = ADUtils.clamp(math.floor(tonumber(settings.logisticsMode) or s.logisticsMode), 1, 3)
     s.maxWorkers = ADUtils.clamp(math.floor(tonumber(settings.maxWorkers) or s.maxWorkers), 1, 20)
     s.hourlyWage = ADUtils.clamp(math.floor(tonumber(settings.hourlyWage) or s.hourlyWage), 0, 50000)
     s.freightPct = ADUtils.clamp(math.floor(tonumber(settings.freightPct) or s.freightPct), 0, 30)
+    s.subsidyPct = ADUtils.clamp(math.floor(tonumber(settings.subsidyPct) or s.subsidyPct), 0, 50)
+    s.speedLimitKmh = ADUtils.clamp(math.floor(tonumber(settings.speedLimitKmh) or s.speedLimitKmh), 15, 60)
     s.allowContractor = settings.allowContractor == true
+    s.autoRent = settings.autoRent == true
     s.doubleFertilize = settings.doubleFertilize ~= false
     s.autoWeed = settings.autoWeed ~= false
+    s.autoLime = settings.autoLime ~= false
     s.autoMaintenance = settings.autoMaintenance ~= false
     s.autoAnimals = settings.autoAnimals ~= false
+    s.autoSellProductions = settings.autoSellProductions == true
+    s.autoExpand = settings.autoExpand == true
+    s.cropRotation = settings.cropRotation == true
+    s.caseiroEnabled = settings.caseiroEnabled == true
+    s.caseiroGoal = ADUtils.clamp(math.floor(tonumber(settings.caseiroGoal) or s.caseiroGoal or 1), 1, 3)
     s.showHud = settings.showHud ~= false
 
     if farmId == ADUtils.getLocalFarmId() then
         self.localHudVisible = s.showHud
     end
 
-    if g_server ~= nil and not noEventSend then
+    if g_server ~= nil then
+        ADFleetService.applySpeedLimit(farmId, s.speedLimitKmh)
+        if actorName ~= nil then
+            self:addAudit(actorName, string.format("Config F%d atualizada", farmId))
+        end
+        if not noEventSend then
+            self:broadcastFullSync()
+        end
+    end
+end
+
+function ADDirectorManager:addAudit(actor, text)
+    local entry = {
+        time = ADAdminService.getCurrentDayAndTimeStr(),
+        actor = tostring(actor or "System"),
+        text = tostring(text or ""),
+    }
+    table.insert(self.auditLog, 1, entry)
+    while #self.auditLog > ADConstants.MAX_AUDIT_LOG do
+        table.remove(self.auditLog)
+    end
+    self.dirty = true
+end
+
+function ADDirectorManager:addAlert(text, level)
+    table.insert(self.alerts, 1, {
+        text = tostring(text or ""),
+        level = level or 1,
+    })
+    while #self.alerts > ADConstants.MAX_ALERTS do
+        table.remove(self.alerts)
+    end
+    self.dirty = true
+end
+
+function ADDirectorManager:recordWorkerMetric(farmId, workerName, revenueDelta, costDelta, haDelta, cycleDelta)
+    local fid = farmId or 1
+    local wn = tostring(workerName or "Auto")
+    self.workerStats[fid] = self.workerStats[fid] or {}
+    local ws = self.workerStats[fid][wn] or { revenue = 0, cost = 0, ha = 0, cycles = 0 }
+    ws.revenue = ws.revenue + (revenueDelta or 0)
+    ws.cost = ws.cost + (costDelta or 0)
+    ws.ha = ws.ha + (haDelta or 0)
+    ws.cycles = ws.cycles + (cycleDelta or 0)
+    self.workerStats[fid][wn] = ws
+end
+
+function ADDirectorManager:getWorkerRanking(farmId)
+    local list = {}
+    local tbl = self.workerStats[farmId] or {}
+    for name, ws in pairs(tbl) do
+        table.insert(list, {
+            name = name,
+            revenue = ws.revenue or 0,
+            cost = ws.cost or 0,
+            profit = (ws.revenue or 0) - (ws.cost or 0),
+            ha = ws.ha or 0,
+            cycles = ws.cycles or 0,
+        })
+    end
+    table.sort(list, function(a, b)
+        return a.profit > b.profit
+    end)
+    return list
+end
+
+function ADDirectorManager:getTemplates(farmId)
+    self.templates[farmId] = self.templates[farmId] or {}
+    return self.templates[farmId]
+end
+
+function ADDirectorManager:saveTemplate(farmId, cropName, cycleType, sellStrategy, autoRepeat, actorName)
+    local list = self:getTemplates(farmId)
+    while #list >= ADConstants.MAX_TEMPLATES do
+        table.remove(list, 1)
+    end
+    table.insert(list, {
+        cropName = string.upper(cropName or "WHEAT"),
+        cycleType = cycleType or 1,
+        sellStrategy = sellStrategy or 1,
+        autoRepeat = autoRepeat == true,
+    })
+    self:addAudit(actorName, "Template salvo: " .. tostring(cropName))
+    self:broadcastFullSync()
+end
+
+function ADDirectorManager:deleteTemplate(farmId, idx)
+    local list = self:getTemplates(farmId)
+    if idx ~= nil and idx >= 1 and idx <= #list then
+        table.remove(list, idx)
+        self.dirty = true
         self:broadcastFullSync()
     end
+end
+
+function ADDirectorManager:applySubsidy(farmId, rawCost, settings)
+    local pct = settings ~= nil and (settings.subsidyPct or 0) or 0
+    if pct <= 0 or rawCost <= 0 then
+        return rawCost
+    end
+    return rawCost * (1.0 - pct / 100.0)
 end
 
 function ADDirectorManager:countRunningOrders(farmId)
@@ -131,12 +259,21 @@ end
 function ADDirectorManager:getBusyVehicleIds()
     local busy = {}
     for _, order in pairs(self.orders) do
-        if order.activeVehicleId ~= nil and order.activeVehicleId > 0
-            and order.state ~= ADConstants.STATE.COMPLETED
+        if order.state ~= ADConstants.STATE.COMPLETED
             and order.state ~= ADConstants.STATE.CANCELLED
             and order.state ~= ADConstants.STATE.PAUSED
         then
-            busy[order.activeVehicleId] = true
+            if order.activeVehicleId ~= nil and order.activeVehicleId > 0 then
+                busy[order.activeVehicleId] = true
+            end
+            if order.pendingImplementId ~= nil and order.pendingImplementId > 0 then
+                busy[order.pendingImplementId] = true
+            end
+        end
+    end
+    for _, pair in pairs(self.followPairs) do
+        if pair ~= nil and pair.followerId ~= nil and pair.followerId > 0 then
+            busy[pair.followerId] = true
         end
     end
     return busy
@@ -177,12 +314,14 @@ function ADDirectorManager:getFarmTotals(farmId)
         activeOrders = 0,
         completedCycles = 0,
         totalCost = (stats.careCost or 0) + (stats.maintCost or 0),
-        totalRevenue = 0,
+        totalRevenue = (stats.prodRev or 0),
         netProfit = 0,
         totalHarvestLiters = 0,
         careActions = stats.careActions or 0,
         careCost = stats.careCost or 0,
         maintCost = stats.maintCost or 0,
+        loanBalance = stats.loanBalance or 0,
+        prodRev = stats.prodRev or 0,
     }
     for _, o in pairs(self.orders) do
         if o.farmId == farmId then
@@ -200,7 +339,7 @@ function ADDirectorManager:getFarmTotals(farmId)
     return totals
 end
 
-function ADDirectorManager:createOrder(farmId, fieldId, cropName, cycleType, sellStrategy, workerName, autoRepeat)
+function ADDirectorManager:createOrder(farmId, fieldId, cropName, cycleType, sellStrategy, workerName, autoRepeat, actorName)
     if g_server == nil then
         return nil, "not_server"
     end
@@ -209,7 +348,7 @@ function ADDirectorManager:createOrder(farmId, fieldId, cropName, cycleType, sel
     local areaHa = 1.0
     local resolvedCrop = string.upper(cropName or "WHEAT")
 
-    if cycleType ~= ADConstants.CYCLE.SELL_FROM_SILO then
+    if cycleType ~= ADConstants.CYCLE.SELL_FROM_SILO and cycleType ~= ADConstants.CYCLE.BALE_AND_COLLECT then
         field = ADFieldJobService.getFieldById(fieldId)
         if field == nil then
             return nil, "invalid_field"
@@ -272,6 +411,7 @@ function ADDirectorManager:createOrder(farmId, fieldId, cropName, cycleType, sel
         realHarvestMeasured = false,
         fertPasses = 0,
         weedDone = false,
+        limeDone = false,
         retryCount = 0,
         stageTimerMs = 0,
         stageDurationMs = 15000,
@@ -287,14 +427,12 @@ function ADDirectorManager:createOrder(farmId, fieldId, cropName, cycleType, sel
     }
 
     self.orders[id] = order
-    self.dirty = true
-    ADUtils.log("Created order #%d farm=%d field=%d crop=%s worker=%s",
-        id, farmId, order.fieldId, order.cropName, order.workerName)
+    self:addAudit(actorName or "Player", string.format("Criou ordem #%d (%s)", id, resolvedCrop))
     self:broadcastFullSync()
     return order, nil
 end
 
-function ADDirectorManager:applyOrderAction(farmId, orderId, action)
+function ADDirectorManager:applyOrderAction(farmId, orderId, action, actorName)
     if g_server == nil then
         return false
     end
@@ -308,7 +446,7 @@ function ADDirectorManager:applyOrderAction(farmId, orderId, action)
             end
         end
         if removed then
-            self.dirty = true
+            self:addAudit(actorName, "Limpou ordens concluidas")
             self:broadcastFullSync()
         end
         return removed
@@ -331,7 +469,7 @@ function ADDirectorManager:applyOrderAction(farmId, orderId, action)
             end
         end
         if changed then
-            self.dirty = true
+            self:addAudit(actorName, "Pausou todas as ordens")
             self:broadcastFullSync()
         end
         return changed
@@ -349,7 +487,7 @@ function ADDirectorManager:applyOrderAction(farmId, orderId, action)
             end
         end
         if changed then
-            self.dirty = true
+            self:addAudit(actorName, "Retomou todas as ordens")
             self:broadcastFullSync()
         end
         return changed
@@ -372,7 +510,7 @@ function ADDirectorManager:applyOrderAction(farmId, orderId, action)
                 self:releaseVehicle(order)
             end
             order.needsDispatch = true
-            self.dirty = true
+            self:addAudit(actorName, string.format("Pausou #%d", orderId))
             self:broadcastFullSync()
             return true
         end
@@ -384,7 +522,7 @@ function ADDirectorManager:applyOrderAction(farmId, orderId, action)
             order.retryCount = 0
             order.stageTimerMs = 0
             order.needsDispatch = true
-            self.dirty = true
+            self:addAudit(actorName, string.format("Retomou #%d", orderId))
             self:broadcastFullSync()
             return true
         end
@@ -396,7 +534,7 @@ function ADDirectorManager:applyOrderAction(farmId, orderId, action)
         self:releaseVehicle(order)
         order.state = ADConstants.STATE.CANCELLED
         order.progress = 0
-        self.dirty = true
+        self:addAudit(actorName, string.format("Cancelou #%d", orderId))
         self:broadcastFullSync()
         return true
     end
@@ -437,6 +575,9 @@ function ADDirectorManager:updateMarketPeaks()
             local prev = self.peakPrices[name] or 0
             if best.pricePerLiter > prev then
                 self.peakPrices[name] = best.pricePerLiter
+                if prev > 0 then
+                    self:addAlert(string.format("Pico %s: %d/1k", ADUtils.getFillTypeTitle(name), math.floor(best.pricePerLiter * 1000)), 3)
+                end
             end
         end
     end
@@ -447,10 +588,11 @@ function ADDirectorManager:chargeStageWage(order, dtMs, settings)
         return
     end
     local hours = dtMs / 3600000.0
-    local wage = settings.hourlyWage * hours
+    local wage = self:applySubsidy(order.farmId, settings.hourlyWage * hours, settings)
     if wage >= 0.01 then
         ADUtils.addMoney(-wage, order.farmId, "WAGE")
         order.wageCost = order.wageCost + wage
+        self:recordWorkerMetric(order.farmId, order.workerName, 0, wage, 0, 0)
     end
 end
 
@@ -460,7 +602,7 @@ function ADDirectorManager:maintainActiveVehicle(order, vehicle, settings)
     end
     local fuelCost = ADMaintenanceService.checkAndRefuel(vehicle, order.farmId, settings.freightPct)
     local repairCost = ADMaintenanceService.checkAndRepairTree(vehicle, order.farmId)
-    local total = (fuelCost or 0) + (repairCost or 0)
+    local total = self:applySubsidy(order.farmId, (fuelCost or 0) + (repairCost or 0), settings)
     if total > 0 then
         local st = self:getFarmStats(order.farmId)
         st.maintCost = (st.maintCost or 0) + total
@@ -472,6 +614,7 @@ function ADDirectorManager:roleForState(state)
     if state == ADConstants.STATE.PREPARE_SOIL then return "SOIL_PREP", 0.8 end
     if state == ADConstants.STATE.PLANTING then return "PLANT", 0.9 end
     if state == ADConstants.STATE.FERTILIZING then return "FERTILIZE", 0.6 end
+    if state == ADConstants.STATE.LIMING then return "FERTILIZE", 0.6 end
     if state == ADConstants.STATE.WEEDING then return "WEED", 0.5 end
     if state == ADConstants.STATE.HARVESTING then return "HARVEST", 1.0 end
     return nil, 1.0
@@ -539,7 +682,6 @@ function ADDirectorManager:beginFieldStage(order, settings, role, durationFactor
     end
 
     if vehicle ~= nil and field ~= nil and not (match ~= nil and match.needsAttach) and not (match ~= nil and match.missingHeader) and settings.logisticsMode ~= ADConstants.MODE.MANAGER then
-        -- Top up herbicide if spraying weeds with a non-mechanical sprayer
         if role == "WEED" and not ADFieldJobService.isMechanicalWeeder(vehicle) then
             local okHerb, _, _, hCost = ADLogisticsService.acquireAndLoadSupply(
                 order.farmId, { "HERBICIDE" }, order.areaHa * 250, vehicle, settings.freightPct
@@ -565,25 +707,29 @@ function ADDirectorManager:beginFieldStage(order, settings, role, durationFactor
             return true
         else
             ADUtils.warn("Order #%d real AIJobFieldWork (%s) failed: %s", order.id, role, tostring(err))
-            -- In HYBRID/REALISTIC without contractor fallback, surface the REAL AI error!
-            if settings.logisticsMode ~= ADConstants.MODE.MANAGER and not settings.allowContractor then
+            if settings.logisticsMode ~= ADConstants.MODE.MANAGER and not settings.allowContractor and not settings.autoRent then
                 local realMsg = ADUtils.formatText("ad_msg_ai_failed", role, tostring(err))
+                self:addAlert(string.format("#%d: %s", order.id, realMsg), 2)
                 self:setOrderState(order, ADConstants.STATE.ERROR, order.progress, realMsg)
                 return false
             end
         end
     end
 
-    if settings.logisticsMode == ADConstants.MODE.MANAGER or settings.allowContractor then
-        if settings.allowContractor and vehicle == nil then
-            local fee = order.areaHa * ADConstants.CONTRACTOR_FEE_PER_HA
+    -- Fallback: Manager mode, Contractor, or Auto-Rent implement (#16)
+    if settings.logisticsMode == ADConstants.MODE.MANAGER or settings.allowContractor or settings.autoRent then
+        if vehicle == nil and (settings.allowContractor or settings.autoRent) then
+            local rate = settings.autoRent and ADConstants.RENTAL_FEE_PER_HA or ADConstants.CONTRACTOR_FEE_PER_HA
+            local fee = self:applySubsidy(order.farmId, order.areaHa * rate, settings)
             if ADUtils.getFarmMoney(order.farmId) < fee then
+                self:addAlert(ADUtils.getText("ad_msg_no_money"), 2)
                 self:setOrderState(order, ADConstants.STATE.ERROR, order.progress, ADUtils.getText("ad_msg_no_money"))
                 return false
             end
             ADUtils.addMoney(-fee, order.farmId, "CONTRACTOR")
             order.contractorCost = order.contractorCost + fee
-            order.activeVehicleName = "Contractor"
+            self:recordWorkerMetric(order.farmId, order.workerName, 0, fee, 0, 0)
+            order.activeVehicleName = settings.autoRent and "Aluguel Auto" or "Contractor"
         elseif vehicle ~= nil then
             order.activeVehicleName = ADFieldJobService.getVehicleDisplayName(vehicle)
         else
@@ -597,14 +743,16 @@ function ADDirectorManager:beginFieldStage(order, settings, role, durationFactor
         return true
     end
 
-    -- For optional WEEDING without a weeder/sprayer, skip gracefully instead of blocking harvest!
     if role == "WEED" then
         order.weedDone = true
         self:setOrderState(order, ADConstants.STATE.WAITING_GROWTH, order.progress, "Weed skipped")
         return false
     end
-
-    -- For optional FERTILIZING without a sprayer/spreader, skip gracefully so the planted crop still grows!
+    if order.state == ADConstants.STATE.LIMING then
+        order.limeDone = true
+        self:setOrderState(order, ADConstants.STATE.RESUPPLY_SEED, 18, "Lime skipped")
+        return false
+    end
     if role == "FERTILIZE" then
         order.fertPasses = math.max(order.fertPasses or 0, 2)
         if order.cycleType == ADConstants.CYCLE.PLANT_ONLY then
@@ -616,11 +764,13 @@ function ADDirectorManager:beginFieldStage(order, settings, role, durationFactor
     end
 
     if match ~= nil and match.missingHeader then
-        self:setOrderState(order, ADConstants.STATE.ERROR, order.progress,
-            ADUtils.formatText("ad_msg_ai_failed", role, "missing_header"))
+        local realMsg = ADUtils.formatText("ad_msg_ai_failed", role, "missing_header")
+        self:addAlert(string.format("#%d: %s", order.id, realMsg), 2)
+        self:setOrderState(order, ADConstants.STATE.ERROR, order.progress, realMsg)
         return false
     end
 
+    self:addAlert(string.format("#%d: %s", order.id, ADUtils.getText("ad_msg_no_machine")), 2)
     self:setOrderState(order, ADConstants.STATE.ERROR, order.progress, ADUtils.getText("ad_msg_no_machine"))
     return false
 end
@@ -765,14 +915,14 @@ function ADDirectorManager:processOrder(order, dtMs)
                 ADUtils.warn("Order #%d arrived but could not attach %s: %s", order.id,
                     ADFieldJobService.getVehicleDisplayName(impl), tostring(aErr))
                 self:releaseVehicle(order)
-                self:setOrderState(order, ADConstants.STATE.ERROR, order.progress,
-                    ADUtils.formatText("ad_msg_ai_failed", tostring(pendingRole), tostring(aErr)))
+                local realMsg = ADUtils.formatText("ad_msg_ai_failed", tostring(pendingRole), tostring(aErr))
+                self:addAlert(string.format("#%d: %s", order.id, realMsg), 2)
+                self:setOrderState(order, ADConstants.STATE.ERROR, order.progress, realMsg)
             end
         end
         return
     end
 
-    -- Monitor active REAL AIJobDeliver trailer trip
     if order.usingRealDeliver and order.activeVehicleId > 0 then
         self:chargeStageWage(order, dtMs, settings)
         order.stageTimerMs = order.stageTimerMs + dtMs
@@ -786,7 +936,7 @@ function ADDirectorManager:processOrder(order, dtMs)
         if not isAI or timedOut then
             if timedOut and vehicle ~= nil then
                 ADFieldJobService.stopVehicleAI(vehicle)
-                ADUtils.warn("Order #%d delivery timed out in HYBRID mode; finishing via direct fallback.", order.id)
+                self:addAlert(string.format("#%d fallback entrega", order.id), 2)
             end
             local leftover = ADLogisticsService.drainTrailer(order.farmId, vehicle, order.cropName)
             local physicallyDelivered = math.max(0, (order.loadedOnTrailerLiters or 0) - leftover)
@@ -794,7 +944,9 @@ function ADDirectorManager:processOrder(order, dtMs)
             self:releaseVehicle(order)
 
             if order.sellStrategy == ADConstants.SELL.SELL_NOW and physicallyDelivered > 0 then
-                order.revenue = (order.revenue or 0) + (physicallyDelivered * (order.deliverPricePerLiter or 0))
+                local rev = physicallyDelivered * (order.deliverPricePerLiter or 0)
+                order.revenue = (order.revenue or 0) + rev
+                self:recordWorkerMetric(order.farmId, order.workerName, rev, 0, 0, 0)
             end
 
             order.harvestLiters = remainingUnloaded
@@ -816,19 +968,19 @@ function ADDirectorManager:processOrder(order, dtMs)
         return
     end
 
-    -- Monitor active REAL AIJobFieldWork
     if order.usingRealJob and order.activeVehicleId > 0 then
         self:chargeStageWage(order, dtMs, settings)
         order.stageTimerMs = order.stageTimerMs + dtMs
         local vehicle = ADFieldJobService.getVehicleById(order.activeVehicleId)
-
         if vehicle ~= nil then
             self:maintainActiveVehicle(order, vehicle, settings)
         end
 
         if vehicle ~= nil and st == ADConstants.STATE.PLANTING then
             local okRefill, cost, reason = ADLogisticsService.checkAndTopUpVehicle(order.farmId, vehicle, { "SEEDS" }, settings.freightPct)
-            order.seedCost = (order.seedCost or 0) + (cost or 0)
+            local net = self:applySubsidy(order.farmId, cost or 0, settings)
+            order.seedCost = (order.seedCost or 0) + net
+            self:recordWorkerMetric(order.farmId, order.workerName, 0, net, 0, 0)
             if not okRefill then
                 ADFieldJobService.stopVehicleAI(vehicle)
                 self:releaseVehicle(order)
@@ -839,7 +991,9 @@ function ADDirectorManager:processOrder(order, dtMs)
             local okRefill, cost, reason = ADLogisticsService.checkAndTopUpVehicle(
                 order.farmId, vehicle, { "FERTILIZER", "LIQUIDFERTILIZER" }, settings.freightPct
             )
-            order.fertilizerCost = (order.fertilizerCost or 0) + (cost or 0)
+            local net = self:applySubsidy(order.farmId, cost or 0, settings)
+            order.fertilizerCost = (order.fertilizerCost or 0) + net
+            self:recordWorkerMetric(order.farmId, order.workerName, 0, net, 0, 0)
             if not okRefill then
                 ADFieldJobService.stopVehicleAI(vehicle)
                 self:releaseVehicle(order)
@@ -858,13 +1012,11 @@ function ADDirectorManager:processOrder(order, dtMs)
             if st == ADConstants.STATE.HARVESTING and vehicle ~= nil then
                 self:unloadCombineIfNeeded(order, vehicle, true)
             end
-
             local stillHarvestable = false
             if st == ADConstants.STATE.HARVESTING then
                 stillHarvestable = ADFieldJobService.isFieldReadyForHarvest(order.fieldId, order.cropName)
             end
             local stoppedTooEarly = (order.stageTimerMs < ADConstants.MIN_REAL_STAGE_MS) or stillHarvestable
-
             if stoppedTooEarly then
                 if (order.retryCount or 0) < ADConstants.MAX_STAGE_RETRIES then
                     order.retryCount = (order.retryCount or 0) + 1
@@ -875,22 +1027,19 @@ function ADDirectorManager:processOrder(order, dtMs)
                     self:beginFieldStage(order, settings, role, durFactor)
                     return
                 end
-                -- Retries exhausted on a stage that didn't finish: DO NOT falsely advance!
                 self:releaseVehicle(order)
-                self:setOrderState(order, ADConstants.STATE.ERROR, order.progress,
-                    ADUtils.formatText("ad_msg_ai_stopped", ADConstants.getStateName(st)))
+                local msg = ADUtils.formatText("ad_msg_ai_stopped", ADConstants.getStateName(st))
+                self:addAlert(string.format("#%d: %s", order.id, msg), 2)
+                self:setOrderState(order, ADConstants.STATE.ERROR, order.progress, msg)
                 return
             end
-
             self:releaseVehicle(order)
             self:advanceAfterStage(order, settings)
         end
         return
     end
 
-    -- =========================================================================
     -- State Machine Transitions
-    -- =========================================================================
     if st == ADConstants.STATE.QUEUED then
         local runningNow = self:countRunningOrders(order.farmId)
         if runningNow >= settings.maxWorkers then
@@ -898,7 +1047,10 @@ function ADDirectorManager:processOrder(order, dtMs)
             return
         end
 
-        if order.cycleType == ADConstants.CYCLE.SELL_FROM_SILO then
+        if order.cycleType == ADConstants.CYCLE.BALE_AND_COLLECT then
+            self:setOrderState(order, ADConstants.STATE.BALING, 35, "Fardos...")
+
+        elseif order.cycleType == ADConstants.CYCLE.SELL_FROM_SILO then
             local available = ADLogisticsService.getFarmStorageAmount(order.farmId, order.cropName)
             if available <= 0 then
                 self:setOrderState(order, ADConstants.STATE.COMPLETED, 100, ADUtils.getText("ad_msg_silo_empty"))
@@ -938,12 +1090,15 @@ function ADDirectorManager:processOrder(order, dtMs)
             elseif sameCrop then
                 self:setOrderState(order, ADConstants.STATE.WAITING_GROWTH, 58, string.format("%d/%d", info.growthState, info.maxGrowthState))
             else
-                -- Check seasonal planting window before starting soil prep/planting!
                 if not ADFieldJobService.canCropBePlantedNow(order.cropName) then
                     self:setOrderState(order, ADConstants.STATE.WAITING_SEASON, 5, ADUtils.getFillTypeTitle(order.cropName))
                     return
                 end
-
+                if settings.autoLime and not order.limeDone and ADAutomationService.fieldNeedsLime(field) then
+                    self:setOrderState(order, ADConstants.STATE.LIMING, 6, "Calcário")
+                    self:beginFieldStage(order, settings, "FERTILIZE", 0.6)
+                    return
+                end
                 local fx, fz = nil, nil
                 if field ~= nil then
                     fx, fz = ADFieldJobService.getFieldCenter(field)
@@ -958,7 +1113,6 @@ function ADDirectorManager:processOrder(order, dtMs)
                         canDirectDrill = ADFieldJobService.isDirectDrillVehicle(plantMatch.vehicle)
                     end
                 end
-
                 if info.needsSoilPrep and not canDirectDrill then
                     self:setOrderState(order, ADConstants.STATE.PREPARE_SOIL, 8, "")
                     self:beginFieldStage(order, settings, "SOIL_PREP", 0.8)
@@ -969,9 +1123,29 @@ function ADDirectorManager:processOrder(order, dtMs)
             end
         end
 
+    elseif st == ADConstants.STATE.BALING then
+        order.stageTimerMs = order.stageTimerMs + dtMs
+        order.progress = math.min(90, 35 + math.floor(order.stageTimerMs / 1000 * 8))
+        if order.stageTimerMs >= 6000 then
+            local liters, rev = ADAutomationService.collectAndSettleFieldBales(order.farmId, order.sellStrategy, settings.freightPct)
+            order.harvestLiters = liters
+            order.revenue = order.revenue + rev
+            self:recordWorkerMetric(order.farmId, order.workerName, rev, 0, 0, 0)
+            self:finishOrderOrRepeat(order, string.format("Fardos: %d L (+%d)", math.floor(liters), math.floor(rev)))
+        end
+
     elseif st == ADConstants.STATE.WAITING_SEASON then
         if ADFieldJobService.canCropBePlantedNow(order.cropName) then
             self:setOrderState(order, ADConstants.STATE.QUEUED, 6, "Season OK")
+        end
+
+    elseif st == ADConstants.STATE.LIMING then
+        self:chargeStageWage(order, dtMs, settings)
+        order.stageTimerMs = order.stageTimerMs + dtMs
+        if order.stageTimerMs >= order.stageDurationMs then
+            self:releaseVehicle(order)
+            order.limeDone = true
+            self:setOrderState(order, ADConstants.STATE.PREPARE_SOIL, 10, "Lime OK")
         end
 
     elseif st == ADConstants.STATE.PREPARE_SOIL then
@@ -996,8 +1170,8 @@ function ADDirectorManager:processOrder(order, dtMs)
         end
         local busy = self:getBusyVehicleIds()
         local match = ADFieldJobService.findBestEquipmentForRole(order.farmId, "PLANT", order.cropName, busy, fx, fz, true)
-        -- Prevent phantom seed purchase when no sower exists and Contractor/Manager mode is off!
-        if match == nil and settings.logisticsMode ~= ADConstants.MODE.MANAGER and not settings.allowContractor then
+        if match == nil and settings.logisticsMode ~= ADConstants.MODE.MANAGER and not settings.allowContractor and not settings.autoRent then
+            self:addAlert(string.format("#%d: %s", order.id, ADUtils.getText("ad_msg_no_machine")), 2)
             self:setOrderState(order, ADConstants.STATE.ERROR, order.progress, ADUtils.getText("ad_msg_no_machine"))
             return
         end
@@ -1008,13 +1182,14 @@ function ADDirectorManager:processOrder(order, dtMs)
             order.farmId, { "SEEDS" }, needed, targetFillVeh, settings.freightPct
         )
         if not ok then
-            local msg = reason == "no_money" and ADUtils.getText("ad_msg_no_money") or tostring(reason)
-            self:setOrderState(order, ADConstants.STATE.ERROR, order.progress, msg)
+            self:addAlert(ADUtils.getText("ad_msg_no_money"), 2)
+            self:setOrderState(order, ADConstants.STATE.ERROR, order.progress, ADUtils.getText("ad_msg_no_money"))
             return
         end
-        order.seedCost = order.seedCost + cost
-        local note = string.format("Silo:%dL / Loja:%dL", math.floor(pulled), math.floor(bought))
-        self:setOrderState(order, ADConstants.STATE.PLANTING, 25, note)
+        local netCost = self:applySubsidy(order.farmId, cost, settings)
+        order.seedCost = order.seedCost + netCost
+        self:recordWorkerMetric(order.farmId, order.workerName, 0, netCost, 0, 0)
+        self:setOrderState(order, ADConstants.STATE.PLANTING, 25, string.format("S:%dL L:%dL", math.floor(pulled), math.floor(bought)))
         local preVeh = (match ~= nil and not match.needsAttach) and match.vehicle or nil
         self:beginFieldStage(order, settings, "PLANT", 0.9, preVeh)
 
@@ -1036,8 +1211,7 @@ function ADDirectorManager:processOrder(order, dtMs)
         end
         local busy = self:getBusyVehicleIds()
         local match = ADFieldJobService.findBestEquipmentForRole(order.farmId, "FERTILIZE", order.cropName, busy, fx, fz, true)
-        -- If no sprayer/spreader exists and Contractor/Manager mode is off, skip optional fertilization gracefully!
-        if match == nil and settings.logisticsMode ~= ADConstants.MODE.MANAGER and not settings.allowContractor then
+        if match == nil and settings.logisticsMode ~= ADConstants.MODE.MANAGER and not settings.allowContractor and not settings.autoRent then
             order.fertPasses = math.max(order.fertPasses or 0, 2)
             if order.cycleType == ADConstants.CYCLE.PLANT_ONLY then
                 self:finishOrderOrRepeat(order, ADUtils.getText("ad_msg_fert_skipped"))
@@ -1053,13 +1227,14 @@ function ADDirectorManager:processOrder(order, dtMs)
             order.farmId, { "FERTILIZER", "LIQUIDFERTILIZER" }, needed, targetFillVeh, settings.freightPct
         )
         if not ok then
-            local msg = reason == "no_money" and ADUtils.getText("ad_msg_no_money") or tostring(reason)
-            self:setOrderState(order, ADConstants.STATE.ERROR, order.progress, msg)
+            self:addAlert(ADUtils.getText("ad_msg_no_money"), 2)
+            self:setOrderState(order, ADConstants.STATE.ERROR, order.progress, ADUtils.getText("ad_msg_no_money"))
             return
         end
-        order.fertilizerCost = order.fertilizerCost + cost
-        local note = string.format("%s S:%dL L:%dL", ADUtils.getFillTypeTitle(usedType or "FERTILIZER"), math.floor(pulled), math.floor(bought))
-        self:setOrderState(order, ADConstants.STATE.FERTILIZING, 46, note)
+        local netCost = self:applySubsidy(order.farmId, cost, settings)
+        order.fertilizerCost = order.fertilizerCost + netCost
+        self:recordWorkerMetric(order.farmId, order.workerName, 0, netCost, 0, 0)
+        self:setOrderState(order, ADConstants.STATE.FERTILIZING, 46, string.format("%s S:%dL L:%dL", ADUtils.getFillTypeTitle(usedType or "FERTILIZER"), math.floor(pulled), math.floor(bought)))
         local preVeh = (match ~= nil and not match.needsAttach) and match.vehicle or nil
         self:beginFieldStage(order, settings, "FERTILIZE", 0.6, preVeh)
 
@@ -1127,16 +1302,13 @@ function ADDirectorManager:processOrder(order, dtMs)
                 return
             end
         end
-
         if order.stageTimerMs == 0 and self:tryStartRealDelivery(order, settings) then
             return
         end
-
-        if settings.logisticsMode == ADConstants.MODE.REALISTIC and not settings.allowContractor then
+        if settings.logisticsMode == ADConstants.MODE.REALISTIC and not settings.allowContractor and not settings.autoRent then
             self:setOrderState(order, ADConstants.STATE.ERROR, order.progress, ADUtils.getText("ad_msg_no_trailer"))
             return
         end
-
         order.stageTimerMs = order.stageTimerMs + dtMs
         if order.stageTimerMs >= 6000 then
             self:completeLogisticsDirect(order, settings)
@@ -1166,13 +1338,11 @@ function ADDirectorManager:processOrder(order, dtMs)
         )
         order.revenue = order.revenue + netRev
         order.freightCost = order.freightCost + freight
+        self:recordWorkerMetric(order.farmId, order.workerName, netRev, freight, 0, 0)
         local msg = ADUtils.formatText("ad_msg_sold",
-            order.workerName,
-            math.floor(sellQty),
-            ADUtils.getFillTypeTitle(order.cropName),
-            stationName,
-            math.floor(netRev)
+            order.workerName, math.floor(sellQty), ADUtils.getFillTypeTitle(order.cropName), stationName, math.floor(netRev)
         )
+        self:addAlert(msg, 3)
         self:finishOrderOrRepeat(order, msg)
     end
 end
@@ -1180,8 +1350,7 @@ end
 function ADDirectorManager:completeLogisticsDirect(order, settings)
     if order.sellStrategy == ADConstants.SELL.STORE_ONLY then
         local stored = ADLogisticsService.addToFarmStorage(order.farmId, order.cropName, order.harvestLiters)
-        local msg = ADUtils.formatText("ad_msg_stored", order.workerName, math.floor(stored), ADUtils.getFillTypeTitle(order.cropName))
-        self:finishOrderOrRepeat(order, msg)
+        self:finishOrderOrRepeat(order, ADUtils.formatText("ad_msg_stored", order.workerName, math.floor(stored), ADUtils.getFillTypeTitle(order.cropName)))
     elseif order.sellStrategy == ADConstants.SELL.SELL_BEST_MONTH then
         if order.cycleType ~= ADConstants.CYCLE.SELL_FROM_SILO then
             ADLogisticsService.addToFarmStorage(order.farmId, order.cropName, order.harvestLiters)
@@ -1219,15 +1388,22 @@ function ADDirectorManager:advanceAfterStage(order, settings)
 end
 
 function ADDirectorManager:finishOrderOrRepeat(order, note)
+    local settings = self:getFarmSettings(order.farmId)
     order.cyclesCompleted = (order.cyclesCompleted or 0) + 1
+    self:recordWorkerMetric(order.farmId, order.workerName, 0, 0, order.areaHa or 0, 1)
+
     if order.autoRepeat and order.cycleType == ADConstants.CYCLE.FULL_CYCLE then
+        if settings.cropRotation then
+            order.cropName = ADConstants.getNextRotationCrop(order.cropName)
+        end
         order.harvestLiters = 0
         order.realHarvestMeasured = false
         order.fertPasses = 0
         order.weedDone = false
+        order.limeDone = false
         order.retryCount = 0
         order.stageTimerMs = 0
-        self:setOrderState(order, ADConstants.STATE.QUEUED, 0, string.format("Ciclo %d OK", order.cyclesCompleted))
+        self:setOrderState(order, ADConstants.STATE.QUEUED, 0, string.format("Ciclo %d -> %s", order.cyclesCompleted, ADUtils.getFillTypeTitle(order.cropName)))
     else
         self:setOrderState(order, ADConstants.STATE.COMPLETED, 100, note or "OK")
     end
@@ -1235,22 +1411,71 @@ function ADDirectorManager:finishOrderOrRepeat(order, note)
     self:broadcastFullSync()
 end
 
-function ADDirectorManager:runHusbandryCareAllFarms()
+function ADDirectorManager:runPeriodicFarmTasks()
+    if g_farmManager == nil or g_farmManager.farms == nil then
+        return
+    end
+    local curDay = (g_currentMission ~= nil and g_currentMission.environment ~= nil and g_currentMission.environment.currentDay) or 1
+    local chargeInterest = (curDay >= self.lastInterestDay + 7)
+    if chargeInterest then
+        self.lastInterestDay = curDay
+    end
+
+    for _, farm in pairs(g_farmManager.farms) do
+        local fid = farm ~= nil and farm.farmId or 0
+        if fid > 0 then
+            local s = self:getFarmSettings(fid)
+            local st = self:getFarmStats(fid)
+            if s.autoAnimals then
+                local ok, actions, cost = pcall(ADHusbandryService.runFarmCareTick, fid, s.freightPct)
+                if ok and actions ~= nil and actions > 0 then
+                    st.careActions = (st.careActions or 0) + actions
+                    st.careCost = (st.careCost or 0) + (cost or 0)
+                    self.dirty = true
+                end
+            end
+            if s.autoSellProductions then
+                local ok, sold, rev = pcall(ADAutomationService.sellProductionOutputs, fid, s.freightPct)
+                if ok and sold ~= nil and sold > 0 then
+                    st.prodRev = (st.prodRev or 0) + (rev or 0)
+                    self:addAlert(string.format("Fábricas: +%d", math.floor(rev or 0)), 3)
+                    self.dirty = true
+                end
+            end
+            if chargeInterest then
+                ADAdminService.chargeWeeklyLoanInterest(self, fid)
+            end
+        end
+    end
+end
+
+function ADDirectorManager:runAutoExpandAllFarms()
     if g_farmManager == nil or g_farmManager.farms == nil then
         return
     end
     for _, farm in pairs(g_farmManager.farms) do
         local fid = farm ~= nil and farm.farmId or 0
-        if fid > 0 then
-            local s = self:getFarmSettings(fid)
-            if s.autoAnimals then
-                local ok, actions, cost = pcall(ADHusbandryService.runFarmCareTick, fid, s.freightPct)
-                if ok and actions ~= nil and actions > 0 then
-                    local st = self:getFarmStats(fid)
-                    st.careActions = (st.careActions or 0) + actions
-                    st.careCost = (st.careCost or 0) + (cost or 0)
-                    self.dirty = true
-                end
+        if fid > 0 and self:getFarmSettings(fid).autoExpand then
+            local bought, flId, price = ADAutomationService.buyCheapestFieldIfAffordable(fid, ADConstants.AUTO_EXPAND_RESERVE)
+            if bought then
+                self:addAlert(string.format("Auto-Expansão: Terra #%d (-%d)", flId or 0, math.floor(price or 0)), 3)
+                self:addAudit("AutoExpand", string.format("Comprou terra #%d (F%d)", flId or 0, fid))
+            end
+        end
+    end
+end
+
+function ADDirectorManager:updateFollowPairs()
+    for fid, pair in pairs(self.followPairs) do
+        if pair ~= nil and pair.followerId > 0 and pair.leaderId > 0 then
+            local follower = ADFieldJobService.getVehicleById(pair.followerId)
+            local leader = ADFieldJobService.getVehicleById(pair.leaderId)
+            if follower == nil or leader == nil then
+                self.followPairs[fid] = nil
+            elseif not (follower.getIsEntered ~= nil and follower:getIsEntered()) then
+                local lx, _, lz = getWorldTranslation(leader.rootNode)
+                local dx, _, dz = localDirectionToWorld(leader.rootNode, 0, 0, -1)
+                ADFleetService.sendVehicleGoTo(follower, fid, lx + dx * 12, lz + dz * 12, 0)
             end
         end
     end
@@ -1268,6 +1493,9 @@ function ADDirectorManager:update(dt)
     self.elapsedMs = 0
     self.lastSyncMs = self.lastSyncMs + stepDt
     self.husbandryElapsedMs = self.husbandryElapsedMs + stepDt
+    self.expandElapsedMs = self.expandElapsedMs + stepDt
+    self.caseiroElapsedMs = (self.caseiroElapsedMs or 0) + stepDt
+    self.followElapsedMs = self.followElapsedMs + stepDt
 
     self:updateMarketPeaks()
 
@@ -1280,7 +1508,29 @@ function ADDirectorManager:update(dt)
 
     if self.husbandryElapsedMs >= ADConstants.HUSBANDRY_INTERVAL_MS then
         self.husbandryElapsedMs = 0
-        self:runHusbandryCareAllFarms()
+        self:runPeriodicFarmTasks()
+    end
+
+    if self.expandElapsedMs >= ADConstants.AUTO_EXPAND_INTERVAL_MS then
+        self.expandElapsedMs = 0
+        self:runAutoExpandAllFarms()
+    end
+
+    if (self.caseiroElapsedMs or 0) >= ADConstants.CASEIRO_INTERVAL_MS then
+        self.caseiroElapsedMs = 0
+        if g_farmManager ~= nil and g_farmManager.farms ~= nil then
+            for _, farm in pairs(g_farmManager.farms) do
+                local fid = farm ~= nil and farm.farmId or 0
+                if fid > 0 then
+                    pcall(ADAutopilotService.runCaretakerTick, self, fid)
+                end
+            end
+        end
+    end
+
+    if self.followElapsedMs >= ADConstants.FOLLOW_UPDATE_MS then
+        self.followElapsedMs = 0
+        pcall(self.updateFollowPairs, self)
     end
 
     if self.dirty or self.lastSyncMs >= 10000 then
@@ -1294,7 +1544,7 @@ function ADDirectorManager:broadcastFullSync(targetConnection)
     if g_server == nil or ADDirectorSyncEvent == nil then
         return
     end
-    local event = ADDirectorSyncEvent.new(self.orders, self.farmSettings, self.farmStats, self.nextOrderId)
+    local event = ADDirectorSyncEvent.new(self)
     if targetConnection ~= nil then
         targetConnection:sendEvent(event)
     else
@@ -1302,11 +1552,16 @@ function ADDirectorManager:broadcastFullSync(targetConnection)
     end
 end
 
-function ADDirectorManager:applySyncedState(orders, farmSettings, farmStats, nextOrderId)
-    self.orders = orders or {}
-    self.farmSettings = farmSettings or {}
-    self.farmStats = farmStats or {}
-    self.nextOrderId = nextOrderId or 1
+function ADDirectorManager:applySyncedState(data)
+    self.orders = data.orders or {}
+    self.farmSettings = data.farmSettings or {}
+    self.farmStats = data.farmStats or {}
+    self.workerStats = data.workerStats or {}
+    self.templates = data.templates or {}
+    self.auditLog = data.auditLog or {}
+    self.alerts = data.alerts or {}
+    self.nextOrderId = data.nextOrderId or 1
+
     local localFarm = ADUtils.getLocalFarmId()
     local s = self.farmSettings[localFarm]
     if s ~= nil then
@@ -1328,6 +1583,7 @@ function ADDirectorManager:saveToSavegame(savegameDirectory)
     end
 
     xmlFile:setInt("autoDirector#nextOrderId", self.nextOrderId)
+    xmlFile:setInt("autoDirector#lastInterestDay", self.lastInterestDay or 0)
 
     local pIdx = 0
     for cropName, price in pairs(self.peakPrices) do
@@ -1345,16 +1601,27 @@ function ADDirectorManager:saveToSavegame(savegameDirectory)
         xmlFile:setInt(key .. "#maxWorkers", s.maxWorkers)
         xmlFile:setInt(key .. "#hourlyWage", s.hourlyWage)
         xmlFile:setInt(key .. "#freightPct", s.freightPct)
+        xmlFile:setInt(key .. "#subsidyPct", s.subsidyPct or 0)
+        xmlFile:setInt(key .. "#speedLimitKmh", s.speedLimitKmh or 32)
         xmlFile:setBool(key .. "#allowContractor", s.allowContractor)
+        xmlFile:setBool(key .. "#autoRent", s.autoRent == true)
         xmlFile:setBool(key .. "#doubleFertilize", s.doubleFertilize ~= false)
         xmlFile:setBool(key .. "#autoWeed", s.autoWeed ~= false)
+        xmlFile:setBool(key .. "#autoLime", s.autoLime ~= false)
         xmlFile:setBool(key .. "#autoMaintenance", s.autoMaintenance ~= false)
         xmlFile:setBool(key .. "#autoAnimals", s.autoAnimals ~= false)
+        xmlFile:setBool(key .. "#autoSellProductions", s.autoSellProductions == true)
+        xmlFile:setBool(key .. "#autoExpand", s.autoExpand == true)
+        xmlFile:setBool(key .. "#cropRotation", s.cropRotation == true)
+        xmlFile:setBool(key .. "#caseiroEnabled", s.caseiroEnabled == true)
+        xmlFile:setInt(key .. "#caseiroGoal", s.caseiroGoal or 1)
         xmlFile:setBool(key .. "#showHud", s.showHud)
         local st = self:getFarmStats(farmId)
         xmlFile:setInt(key .. "#careActions", st.careActions or 0)
         xmlFile:setFloat(key .. "#careCost", st.careCost or 0)
         xmlFile:setFloat(key .. "#maintCost", st.maintCost or 0)
+        xmlFile:setFloat(key .. "#loanBalance", st.loanBalance or 0)
+        xmlFile:setFloat(key .. "#prodRev", st.prodRev or 0)
         sIdx = sIdx + 1
     end
 
@@ -1375,6 +1642,7 @@ function ADDirectorManager:saveToSavegame(savegameDirectory)
         xmlFile:setInt(key .. "#progress", o.progress)
         xmlFile:setInt(key .. "#fertPasses", o.fertPasses or 0)
         xmlFile:setBool(key .. "#weedDone", o.weedDone == true)
+        xmlFile:setBool(key .. "#limeDone", o.limeDone == true)
         xmlFile:setBool(key .. "#realHarvestMeasured", o.realHarvestMeasured == true)
         xmlFile:setFloat(key .. "#seedCost", o.seedCost)
         xmlFile:setFloat(key .. "#fertilizerCost", o.fertilizerCost)
@@ -1388,9 +1656,18 @@ function ADDirectorManager:saveToSavegame(savegameDirectory)
         oIdx = oIdx + 1
     end
 
+    local aIdx = 0
+    for _, a in ipairs(self.auditLog) do
+        local key = string.format("autoDirector.audit.entry(%d)", aIdx)
+        xmlFile:setString(key .. "#time", a.time or "")
+        xmlFile:setString(key .. "#actor", a.actor or "")
+        xmlFile:setString(key .. "#text", a.text or "")
+        aIdx = aIdx + 1
+    end
+
     xmlFile:save()
     xmlFile:delete()
-    ADUtils.log("Saved %d orders, %d farm settings, %d peak prices to %s", oIdx, sIdx, pIdx, filename)
+    ADUtils.log("Saved v1.3 state (%d orders, %d farms, %d audit) to %s", oIdx, sIdx, aIdx, filename)
 end
 
 function ADDirectorManager:loadFromSavegame(savegameDirectory)
@@ -1407,10 +1684,12 @@ function ADDirectorManager:loadFromSavegame(savegameDirectory)
     end
 
     self.nextOrderId = xmlFile:getInt("autoDirector#nextOrderId", 1)
+    self.lastInterestDay = xmlFile:getInt("autoDirector#lastInterestDay", 0)
     self.peakPrices = {}
     self.farmSettings = {}
     self.farmStats = {}
     self.orders = {}
+    self.auditLog = {}
 
     xmlFile:iterate("autoDirector.peakPrices.crop", function(_, key)
         local name = xmlFile:getString(key .. "#name", "")
@@ -1428,17 +1707,28 @@ function ADDirectorManager:loadFromSavegame(savegameDirectory)
             maxWorkers = xmlFile:getInt(key .. "#maxWorkers", ADConstants.DEFAULT_MAX_WORKERS),
             hourlyWage = xmlFile:getInt(key .. "#hourlyWage", ADConstants.DEFAULT_HOURLY_WAGE),
             freightPct = xmlFile:getInt(key .. "#freightPct", ADConstants.DEFAULT_FREIGHT_PCT),
+            subsidyPct = xmlFile:getInt(key .. "#subsidyPct", 0),
+            speedLimitKmh = xmlFile:getInt(key .. "#speedLimitKmh", 32),
             allowContractor = xmlFile:getBool(key .. "#allowContractor", false),
+            autoRent = xmlFile:getBool(key .. "#autoRent", false),
             doubleFertilize = xmlFile:getBool(key .. "#doubleFertilize", true),
             autoWeed = xmlFile:getBool(key .. "#autoWeed", true),
+            autoLime = xmlFile:getBool(key .. "#autoLime", true),
             autoMaintenance = xmlFile:getBool(key .. "#autoMaintenance", true),
             autoAnimals = xmlFile:getBool(key .. "#autoAnimals", true),
+            autoSellProductions = xmlFile:getBool(key .. "#autoSellProductions", false),
+            autoExpand = xmlFile:getBool(key .. "#autoExpand", false),
+            cropRotation = xmlFile:getBool(key .. "#cropRotation", false),
+            caseiroEnabled = xmlFile:getBool(key .. "#caseiroEnabled", false),
+            caseiroGoal = xmlFile:getInt(key .. "#caseiroGoal", ADConstants.CASEIRO_GOAL.BALANCED),
             showHud = xmlFile:getBool(key .. "#showHud", true),
         }
         self.farmStats[fid] = {
             careActions = xmlFile:getInt(key .. "#careActions", 0),
             careCost = xmlFile:getFloat(key .. "#careCost", 0),
             maintCost = xmlFile:getFloat(key .. "#maintCost", 0),
+            loanBalance = xmlFile:getFloat(key .. "#loanBalance", 0),
+            prodRev = xmlFile:getFloat(key .. "#prodRev", 0),
         }
     end)
 
@@ -1449,9 +1739,9 @@ function ADDirectorManager:loadFromSavegame(savegameDirectory)
             local activeFieldStage = (loadedState == ADConstants.STATE.PREPARE_SOIL
                 or loadedState == ADConstants.STATE.PLANTING
                 or loadedState == ADConstants.STATE.FERTILIZING
+                or loadedState == ADConstants.STATE.LIMING
                 or loadedState == ADConstants.STATE.WEEDING
                 or loadedState == ADConstants.STATE.HARVESTING)
-
             self.orders[id] = {
                 id = id,
                 farmId = xmlFile:getInt(key .. "#farmId", 1),
@@ -1479,6 +1769,7 @@ function ADDirectorManager:loadFromSavegame(savegameDirectory)
                 realHarvestMeasured = xmlFile:getBool(key .. "#realHarvestMeasured", false),
                 fertPasses = xmlFile:getInt(key .. "#fertPasses", 0),
                 weedDone = xmlFile:getBool(key .. "#weedDone", false),
+                limeDone = xmlFile:getBool(key .. "#limeDone", false),
                 retryCount = 0,
                 stageTimerMs = 0,
                 stageDurationMs = 20000,
@@ -1495,6 +1786,14 @@ function ADDirectorManager:loadFromSavegame(savegameDirectory)
         end
     end)
 
+    xmlFile:iterate("autoDirector.audit.entry", function(_, key)
+        table.insert(self.auditLog, {
+            time = xmlFile:getString(key .. "#time", ""),
+            actor = xmlFile:getString(key .. "#actor", ""),
+            text = xmlFile:getString(key .. "#text", ""),
+        })
+    end)
+
     xmlFile:delete()
-    ADUtils.log("Loaded AutoDirector state from %s", filename)
+    ADUtils.log("Loaded AutoDirector v1.3 state from %s", filename)
 end

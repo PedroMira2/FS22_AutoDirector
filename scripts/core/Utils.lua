@@ -160,15 +160,18 @@ end
 
 function ADUtils.getLocalFarmId()
     if g_currentMission ~= nil then
-        if g_currentMission.player ~= nil and g_currentMission.player.farmId ~= nil then
+        if g_currentMission.player ~= nil and g_currentMission.player.farmId ~= nil and g_currentMission.player.farmId > 0 then
             return g_currentMission.player.farmId
         end
         if g_currentMission.getFarmId ~= nil then
             local ok, fid = pcall(g_currentMission.getFarmId, g_currentMission)
-            if ok and fid ~= nil then
+            if ok and fid ~= nil and fid > 0 then
                 return fid
             end
         end
+    end
+    if g_farmManager ~= nil and g_farmManager.SINGLEPLAYER_FARM_ID ~= nil then
+        return g_farmManager.SINGLEPLAYER_FARM_ID
     end
     return 1
 end

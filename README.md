@@ -1,6 +1,6 @@
 # FS22_AutoDirector (Diretor Autônomo da Fazenda)
 
-Suite completa **multiplayer-first** de automação e comando para **Farming Simulator 22** (`descVersion="80"`, **v1.3.0.0**).
+Suite completa **multiplayer-first** de automação e comando para **Farming Simulator 22** (`descVersion="80"`, **v1.4.3.0**).
 
 ## Novidades da v1.3.0.0 (20+ Funções Integradas)
 
