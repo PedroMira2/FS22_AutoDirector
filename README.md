@@ -1,11 +1,12 @@
 # FS22_AutoDirector (Diretor Autônomo da Fazenda)
 
-Suite completa **multiplayer-first** de automação e comando para **Farming Simulator 22** (`descVersion="80"`, **v1.8.0.0**).
+Suite completa **multiplayer-first** de automação e **Sistema Visual de Rotas 3D** para **Farming Simulator 22** (`descVersion="80"`, **v2.0.0.0**).
 
-## Novidades da v1.8.0.0 (Auditoria Completa Multi-Agente: Direção Stanley Reta, Plantio Real, 100% Cobertura & Correções P0)
-- **Plantio 100% real (fim do "apenas ligando sem plantar"):** corrigido `setLoweredAll(lowered, nil)` + `Attachable:setLowered(lowered)` para semeadeiras/plantadeiras/cultivadores rebocados, direção correta de desdobramento (`foldMiddleAnimTime`), abaixar antes de ligar, seleção de semente com fallback `setSeedIndex`, e detecção correta de restolho colhido (`cutState`) para preparar o solo antes de plantar.
-- **Direção Stanley criticamente amortecida + Alinhamento no Canto (`APPROACH -> ALIGN -> ROW`):** controle de ângulo de rumo (`-psi`) com ganho suave para colheitadeiras (fim da "minhoca"!), pista reta de alinhamento antes da Borda 1, curvas largas de cabeceira, re-medição da largura real após desdobrar e compensação longitudinal `workZ` para 100% de cobertura de borda a borda.
-- **Correções críticas de workflow e engine:** papel dedicado `"LIME"` (carrega `FillType.LIME`), filtro real de `HERBICIDE` e fertilizante (sem compras fantasmas), 2ª fertilização respeitando troca de estágio (100% real), `WAITING_GROWTH`/`WAITING_PRICE` fora do limite `maxWorkers`, `HusbandryService` usando `p:addFood(...)` oficial do FS22, `WAITING_PRICE` sem duplicar retirada do silo, HUD com `createImageOverlay`, `skipNight` avançando o dia e NoClip com `bitOR` + `entityExists`.
+## Novidades da v2.0.0.0 (Sistema Visual de Rotas 3D `ADRouteSystem` + Gravação Livre)
+- **Linhas 3D visíveis no mundo (estilo Courseplay + AutoDrive):** veja exatamente por onde as máquinas vão passar com linhas coloridas flutuando acima do terreno (`Verde` = Início/Alinhamento, `Ciano` com setas = Fileiras de trabalho, `Laranja` = Curvas de cabeceira, `Amarelo` = Fim, `Roxo` = Garagem/Estacionamento).
+- **Modo A — Gerador Visual em 3 Cliques:** vá até o canto onde quer começar (a pé ou no trator), vire na direção da 1ª fileira e aperte **`Alt + 1`** (gera a rota completa com cabeceira + faixas retas na hora!). Marque o **Fim** com **`Alt + 2`** e a **Garagem/Estacionamento** com **`Alt + 3`**.
+- **Modo B — Gravação Livre Dirigindo (`Alt + G`):** entre em qualquer veículo, aperte **`Alt + G`**, dirija pelo trajeto exato que você quiser e aperte **`Alt + G`** de novo para salvar no campo!
+- **Alternar Linhas 3D (`Alt + R`):** `Desligado` / `Campo Atual & Ativos` / `Todas as Rotas`. Tudo é salvo automaticamente no savegame (`autoDirector.xml`) e usado tanto em ordens manuais quanto pelo **Caseiro**!
 
 ## Novidades da v1.3.0.0 (20+ Funções Integradas)
 

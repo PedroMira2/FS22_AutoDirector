@@ -5,7 +5,7 @@
 
 ADConstants = {
     MOD_NAME = "FS22_AutoDirector",
-    MOD_VERSION = "1.8.0.0",
+    MOD_VERSION = "2.0.0.0",
     SAVE_SCHEMA_VERSION = 2,
     SAVE_FILENAME = "autoDirector.xml",
     UPDATE_INTERVAL_MS = 2000,          -- Server logic tick (low CPU overhead)

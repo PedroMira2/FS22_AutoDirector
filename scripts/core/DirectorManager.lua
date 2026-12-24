@@ -917,10 +917,16 @@ function ADDirectorManager:startReturnHome(order, vehicle, finishNote)
         return false
     end
     local hx, hz = ADFleetService.getFarmHomePosition(order.farmId)
+    if ADRouteSystem ~= nil and order.fieldId ~= nil and order.fieldId > 0 then
+        local savedRoute = ADRouteSystem.getRoute(order.farmId, order.fieldId)
+        if savedRoute ~= nil and savedRoute.parkPt ~= nil then
+            hx, hz = savedRoute.parkPt.x, savedRoute.parkPt.z
+        end
+    end
     local vx, _, vz = ADFieldJobService.getEntityWorldPos(vehicle)
     local dist = ADFieldJobService.getDistance2D(vx, vz, hx, hz)
-    -- Already near the farm yard: complete right away
-    if dist <= 35 then
+    -- Already near the park/garage point: complete right away
+    if dist <= 18 then
         self:releaseVehicle(order)
         self:finishOrderOrRepeat(order, finishNote)
         return false
@@ -928,7 +934,7 @@ function ADDirectorManager:startReturnHome(order, vehicle, finishNote)
 
     local job = nil
     if ADFieldPilot ~= nil then
-        job = ADFieldPilot.startGoTo(order.id, vehicle, hx, hz, 20, 22)
+        job = ADFieldPilot.startGoTo(order.id, vehicle, hx, hz, 10, 22)
     else
         job = ADFieldJobService.startGoToJob(vehicle, hx, hz, 0, order.farmId)
     end
@@ -1402,7 +1408,16 @@ function ADDirectorManager:processOrder(order, dtMs)
             elseif pilotStatus == ADFieldPilot.STATUS.FINISHED then
                 self:releaseVehicle(order)
                 if st == ADConstants.STATE.HARVESTING and finishedVeh ~= nil and settings.logisticsMode == ADConstants.MODE.REALISTIC and ADFleetService ~= nil then
-                    local hx, hz = ADFleetService.getFarmHomePosition(order.farmId)
+                    local hx, hz = nil, nil
+                    if ADRouteSystem ~= nil and order.fieldId ~= nil then
+                        local savedRoute = ADRouteSystem.getRoute(order.farmId, order.fieldId)
+                        if savedRoute ~= nil and savedRoute.parkPt ~= nil then
+                            hx, hz = savedRoute.parkPt.x, savedRoute.parkPt.z
+                        end
+                    end
+                    if hx == nil or hz == nil then
+                        hx, hz = ADFleetService.getFarmHomePosition(order.farmId)
+                    end
                     ADFieldPilot.startGoTo(0, finishedVeh, hx, hz, 20, 18)
                 end
                 self:advanceAfterStage(order, settings)
@@ -2221,6 +2236,10 @@ function ADDirectorManager:saveToSavegame(savegameDirectory)
         aIdx = aIdx + 1
     end
 
+    if ADRouteSystem ~= nil and ADRouteSystem.saveToXml ~= nil then
+        ADRouteSystem.saveToXml(xmlFile, "autoDirector")
+    end
+
     xmlFile:save()
     xmlFile:delete()
     ADUtils.log("Saved v%s state (%d orders, %d farms, %d audit) to %s", ADConstants.MOD_VERSION, oIdx, sIdx, aIdx, filename)
@@ -2364,6 +2383,10 @@ function ADDirectorManager:loadFromSavegame(savegameDirectory)
         })
     end)
 
+    if ADRouteSystem ~= nil and ADRouteSystem.loadFromXml ~= nil then
+        ADRouteSystem.loadFromXml(xmlFile, "autoDirector")
+    end
+
     xmlFile:delete()
-    ADUtils.log("Loaded AutoDirector v1.3 state from %s", filename)
+    ADUtils.log("Loaded AutoDirector v%s state from %s", ADConstants.MOD_VERSION, filename)
 end

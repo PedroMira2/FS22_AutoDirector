@@ -46,6 +46,22 @@ function ADDirectorHud.draw(manager)
         setTextColor(1, 1, 1, 1)
     end
 
+    -- Prominent top-center badge whenever free-drive Route Recording is active
+    if ADRouteSystem ~= nil and ADRouteSystem.isRecording() and ADRouteSystem.recording ~= nil then
+        local rec = ADRouteSystem.recording
+        local rw, rh = 0.34, 0.026
+        local rx, ry = 0.5 - rw * 0.5, 0.912
+        drawBox(rx, ry, rw, rh, 0.18, 0.06, 0.06, 0.88)
+        drawBox(rx, ry, rw, 0.0025, 1.0, 0.32, 0.25, 0.95)
+        setTextAlignment(RenderText.ALIGN_CENTER)
+        setTextBold(true)
+        setTextColor(1.0, 0.55, 0.45, 1.0)
+        renderText(0.5, ry + 0.007, 0.0125, ADUtils.formatText("ad_hud_recording_route", rec.fieldId or 0, #(rec.points or {})))
+        setTextAlignment(RenderText.ALIGN_LEFT)
+        setTextBold(false)
+        setTextColor(1, 1, 1, 1)
+    end
+
     if not manager.localHudVisible then
         return
     end

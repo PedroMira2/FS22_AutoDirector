@@ -174,5 +174,12 @@
         <e k="ad_msg_noclip_on" v="NoClip ATIVADO em %s (atravessa paredes/obstáculos — Alt+N p/ desativar)" />
         <e k="ad_msg_noclip_off" v="NoClip DESATIVADO em %s (colisão normal restaurada)" />
         <e k="ad_hud_noclip_active" v="[ NOCLIP VEÍCULO ATIVO — Alt+N p/ desativar ]" />
+        <e k="input_AUTODIRECTOR_TOGGLE_ROUTES_3D" v="Diretor Autônomo: Mostrar/Ocultar Linhas 3D de Rotas" />
+        <e k="input_AUTODIRECTOR_ROUTE_START" v="Diretor Autônomo: Definir INÍCIO e Gerar Rota 3D" />
+        <e k="input_AUTODIRECTOR_ROUTE_END" v="Diretor Autônomo: Definir FIM da Rota" />
+        <e k="input_AUTODIRECTOR_ROUTE_PARK" v="Diretor Autônomo: Definir GARAGEM / Estacionamento" />
+        <e k="input_AUTODIRECTOR_ROUTE_RECORD" v="Diretor Autônomo: Gravar / Salvar Rota Dirigindo" />
+        <e k="ad_hud_recording_route" v="[ GRAVANDO ROTA F%d (%d pts) — Alt+G p/ salvar ]" />
+        <e k="ad_btn_route_toggle_3d" v="Linhas 3D (Alt+R)" />
     </elements>
 </l10n>

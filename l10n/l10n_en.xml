@@ -174,5 +174,12 @@
         <e k="ad_msg_noclip_on" v="NoClip ENABLED on %s (pass through walls/obstacles — Alt+N to disable)" />
         <e k="ad_msg_noclip_off" v="NoClip DISABLED on %s (normal collision restored)" />
         <e k="ad_hud_noclip_active" v="[ VEHICLE NOCLIP ACTIVE — Alt+N to disable ]" />
+        <e k="input_AUTODIRECTOR_TOGGLE_ROUTES_3D" v="Auto Director: Toggle 3D Route Lines" />
+        <e k="input_AUTODIRECTOR_ROUTE_START" v="Auto Director: Set Route START &amp; Generate 3D Lines" />
+        <e k="input_AUTODIRECTOR_ROUTE_END" v="Auto Director: Set Route END Point" />
+        <e k="input_AUTODIRECTOR_ROUTE_PARK" v="Auto Director: Set Route PARK / Garage Point" />
+        <e k="input_AUTODIRECTOR_ROUTE_RECORD" v="Auto Director: Record / Save Free-Drive Route" />
+        <e k="ad_hud_recording_route" v="[ RECORDING ROUTE F%d (%d pts) — Alt+G to save ]" />
+        <e k="ad_btn_route_toggle_3d" v="3D Routes (Alt+R)" />
     </elements>
 </l10n>

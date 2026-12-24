@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8" standalone="no" ?>
 <modDesc descVersion="80">
     <author>AutoDirector Team</author>
-    <version>1.8.0.0</version>
+    <version>2.0.0.0</version>
 
     <title>
         <en>Auto Director - Autonomous Farm Employees</en>
@@ -9,28 +9,24 @@
     </title>
 
     <description>
-        <en><![CDATA[Complete multiplayer-first farm automation & command suite for Farming Simulator 22 (v1.7).
+        <en><![CDATA[Complete multiplayer-first farm automation & Visual 3D Route System for Farming Simulator 22 (v2.0).
 
 All 20+ systems in one lightweight, server-authoritative mod:
-- Mod-owned realistic NPC Pilot (ADFieldPilot): laser-straight GPS row guidance, real field boundary recognition, auto unfold/lower/activate, and return home
-- Full crop lifecycle (lime, soil prep, direct-drill skip, silo-first supplies, mid-job refill, automatic 100% fertilization & weed control, combine unloading, AIJobDeliver transport, peak-price selling, bale collection, crop rotation)
-- Maintenance & husbandry (auto-refuel, auto-repair, animal food/water, greenhouses, auto-sell factory outputs, auto-expand fields)
-- Fleet & driving tools (Vehicle NoClip Alt+N, Chauffeur to Shop/Silo/Field, Follow-Me convoy, Park Idle Vehicles, Quick Teleport, Fleet Speed Limit)
-- Finance & Admin (Add/Remove Money, Native Achievements Unlock, Smart Bank Loan with weekly interest, Subsidies, Time & Weather Control, Employee Profit Ranking, Order Templates, Multiplayer Audit Log & Priority Alerts)
+- Visual 3D Route System (ADRouteSystem): draw colored 3D lines on fields, set START (Alt+1), END (Alt+2), PARK/Garage (Alt+3), record free-drive routes (Alt+G), toggle 3D lines (Alt+R), with 0/1/2 headlands saved per field
+- Mod-owned realistic NPC Pilot (ADFieldPilot): critically damped Stanley steering, 2-stage corner alignment, real trailed implement lowering/unfolding, and custom garage parking
+- Full crop lifecycle (lime, soil prep, direct-drill skip, silo-first supplies, automatic 100% fertilization & weed control, combine unloading, AIJobDeliver transport, peak-price selling, bale collection, crop rotation)
+- Maintenance, husbandry, Vehicle NoClip (Alt+N), Chauffeur, Follow-Me, Finance & Admin
 
-100% Multiplayer & Dedicated Server compatible with strict farmId/Admin validation.
-Hotkeys: Left Alt + D (panel) | Left Alt + H (HUD) | Left Alt + N (Vehicle NoClip).]]></en>
-        <br><![CDATA[Suite completa de automação e comando de fazenda para Farming Simulator 22 (v1.7, Multiplayer-first).
+Hotkeys: Alt+D (panel) | Alt+H (HUD) | Alt+N (Vehicle NoClip) | Alt+R (3D Lines) | Alt+1 (Route Start) | Alt+2 (Route End) | Alt+3 (Park/Garage) | Alt+G (Record Route).]]></en>
+        <br><![CDATA[Suite completa de automação e Sistema Visual de Rotas 3D para Farming Simulator 22 (v2.0, Multiplayer-first).
 
 Mais de 20 funções em um único mod leve e server-authoritative:
-- Piloto próprio de NPC (ADFieldPilot): fileiras retas por GPS de borda a borda, reconhecimento real do campo, desdobramento/acionamento real de implementos e retorno à sede
-- Ciclo completo de lavoura (calcário, preparo, plantio direto, insumos do silo primeiro, reabastecimento contínuo, fertilização automática até 100%, ervas daninhas, descarga da colheitadeira, entrega real AIJobDeliver, venda no pico, fardos e rotação de culturas)
-- Manutenção e pecuária (combustível/reparo automático, comida/água de animais, estufas, venda automática de fábricas e auto-expansão de campos)
-- Frota e motorista (NoClip no Veículo Alt+N, Motorista Particular p/ Loja/Silo/Campo, Comboio/Follow-Me, Estacionar Garagem, Teleporte Rápido e Velocidade da Frota)
-- Finanças e Admin (Adicionar/Remover Dinheiro, Desbloquear Conquistas, Empréstimo Bancário Inteligente, Subsídio, Clima e Horário, Ranking de Funcionários, Templates 1-Clique, Log de Auditoria e Alertas)
+- Sistema Visual de Rotas 3D (ADRouteSystem): linhas 3D coloridas no campo, marque INÍCIO (Alt+1), FIM (Alt+2), GARAGEM (Alt+3), grave rotas dirigindo (Alt+G), ligue/desligue linhas 3D (Alt+R), com cabeceiras salvas por campo
+- Piloto próprio de NPC (ADFieldPilot): direção Stanley reta, alinhamento no canto, abaixamento/plantio real em implementos rebocados e estacionamento na garagem definida
+- Ciclo completo de lavoura (calcário, preparo, plantio direto, insumos do silo, fertilização automática até 100%, ervas daninhas, descarga da colheitadeira, entrega real AIJobDeliver, venda no pico, fardos e rotação)
+- Manutenção, pecuária, NoClip no Veículo (Alt+N), Motorista, Comboio, Finanças e Admin
 
-100% compatível com Multiplayer e Servidor Dedicado com trava de Admin e isolamento por farmId.
-Atalhos: Alt Esquerdo + D (painel) | Alt Esquerdo + H (HUD) | Alt Esquerdo + N (NoClip Veículo).]]></br>
+Atalhos: Alt+D (painel) | Alt+H (HUD) | Alt+N (NoClip) | Alt+R (Linhas 3D) | Alt+1 (Início) | Alt+2 (Fim) | Alt+3 (Garagem) | Alt+G (Gravar Rota).]]></br>
     </description>
 
     <iconFilename>icon_autoDirector.png</iconFilename>
@@ -42,6 +38,11 @@ Atalhos: Alt Esquerdo + D (painel) | Alt Esquerdo + H (HUD) | Alt Esquerdo + N (
         <action name="AUTODIRECTOR_OPEN_MENU" category="ONFOOT VEHICLE" />
         <action name="AUTODIRECTOR_TOGGLE_HUD" category="ONFOOT VEHICLE" />
         <action name="AUTODIRECTOR_TOGGLE_NOCLIP" category="VEHICLE" />
+        <action name="AUTODIRECTOR_TOGGLE_ROUTES_3D" category="ONFOOT VEHICLE" />
+        <action name="AUTODIRECTOR_ROUTE_START" category="ONFOOT VEHICLE" />
+        <action name="AUTODIRECTOR_ROUTE_END" category="ONFOOT VEHICLE" />
+        <action name="AUTODIRECTOR_ROUTE_PARK" category="ONFOOT VEHICLE" />
+        <action name="AUTODIRECTOR_ROUTE_RECORD" category="ONFOOT VEHICLE" />
     </actions>
 
     <inputBinding>
@@ -54,12 +55,28 @@ Atalhos: Alt Esquerdo + D (painel) | Alt Esquerdo + H (HUD) | Alt Esquerdo + N (
         <actionBinding action="AUTODIRECTOR_TOGGLE_NOCLIP">
             <binding device="KB_MOUSE_DEFAULT" input="KEY_lalt KEY_n" />
         </actionBinding>
+        <actionBinding action="AUTODIRECTOR_TOGGLE_ROUTES_3D">
+            <binding device="KB_MOUSE_DEFAULT" input="KEY_lalt KEY_r" />
+        </actionBinding>
+        <actionBinding action="AUTODIRECTOR_ROUTE_START">
+            <binding device="KB_MOUSE_DEFAULT" input="KEY_lalt KEY_1" />
+        </actionBinding>
+        <actionBinding action="AUTODIRECTOR_ROUTE_END">
+            <binding device="KB_MOUSE_DEFAULT" input="KEY_lalt KEY_2" />
+        </actionBinding>
+        <actionBinding action="AUTODIRECTOR_ROUTE_PARK">
+            <binding device="KB_MOUSE_DEFAULT" input="KEY_lalt KEY_3" />
+        </actionBinding>
+        <actionBinding action="AUTODIRECTOR_ROUTE_RECORD">
+            <binding device="KB_MOUSE_DEFAULT" input="KEY_lalt KEY_g" />
+        </actionBinding>
     </inputBinding>
 
     <extraSourceFiles>
         <sourceFile filename="scripts/core/Constants.lua" />
         <sourceFile filename="scripts/core/Utils.lua" />
         <sourceFile filename="scripts/core/FieldJobService.lua" />
+        <sourceFile filename="scripts/core/RouteService.lua" />
         <sourceFile filename="scripts/core/FieldPilotService.lua" />
         <sourceFile filename="scripts/core/LogisticsService.lua" />
         <sourceFile filename="scripts/core/MaintenanceService.lua" />

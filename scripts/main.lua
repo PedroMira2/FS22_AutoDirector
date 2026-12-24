@@ -51,6 +51,9 @@ function AutoDirector:deleteMap()
     if ADFieldPilot ~= nil then
         ADFieldPilot.clearAll()
     end
+    if ADRouteSystem ~= nil and ADRouteSystem.clearAll ~= nil then
+        ADRouteSystem.clearAll()
+    end
     if ADFleetService ~= nil and ADFleetService.clearAllNoClip ~= nil then
         ADFleetService.clearAllNoClip()
     end
@@ -60,6 +63,9 @@ end
 
 function AutoDirector:update(dt)
     if g_currentMission ~= nil and g_currentMission.isMissionStarted then
+        if ADRouteSystem ~= nil and ADRouteSystem.update ~= nil then
+            ADRouteSystem.update(dt)
+        end
         if g_server ~= nil and ADFieldPilot ~= nil then
             ADFieldPilot.update(dt)
         end
@@ -68,6 +74,9 @@ function AutoDirector:update(dt)
 end
 
 function AutoDirector:draw()
+    if ADRouteSystem ~= nil and ADRouteSystem.draw3D ~= nil then
+        ADRouteSystem.draw3D()
+    end
     ADDirectorHud.draw(self.manager)
 end
 
@@ -93,38 +102,115 @@ function AutoDirector:onActionToggleNoClip(actionName, inputValue)
     self.manager:addAlert(msg, nowOn and 3 or 1)
 end
 
+local function showQuickBanner(manager, msg, level)
+    if g_currentMission ~= nil and g_currentMission.showBlinkingWarning ~= nil then
+        pcall(g_currentMission.showBlinkingWarning, g_currentMission, msg, 3200)
+    end
+    if manager ~= nil then
+        manager:addAlert(msg, level or 3)
+    end
+end
+
+function AutoDirector:onActionToggleRoutes3D()
+    if ADRouteSystem == nil then return end
+    local m = ADRouteSystem.cycleVisMode()
+    local labels = { [0] = "Linhas 3D: DESLIGADAS", [1] = "Linhas 3D: CAMPO ATUAL / ATIVO", [2] = "Linhas 3D: TODAS AS ROTAS" }
+    showQuickBanner(self.manager, labels[m] or "Linhas 3D", 1)
+end
+
+function AutoDirector:onActionRouteStart()
+    if ADRouteSystem == nil then return end
+    local farmId = ADUtils.getLocalFarmId()
+    local x, z, dx, dz = ADRouteSystem.getPlayerPosAndDir()
+    if x == nil or z == nil then return end
+    local fieldId = ADRouteSystem.resolveTargetFieldId(farmId, x, z)
+    if fieldId <= 0 then
+        showQuickBanner(self.manager, "Nenhum campo próprio encontrado por perto!", 2)
+        return
+    end
+    local w = nil
+    if g_currentMission ~= nil and g_currentMission.controlledVehicle ~= nil and ADFieldPilot ~= nil then
+        w = ADFieldPilot.detectWorkingWidth(g_currentMission.controlledVehicle)
+    end
+    local route, err = ADRouteSystem.generateFromStart(farmId, fieldId, x, z, dx, dz, { workingWidth = w })
+    if route ~= nil then
+        showQuickBanner(self.manager, "INÍCIO definido! " .. ADRouteSystem.describeRoute(farmId, fieldId), 3)
+    else
+        showQuickBanner(self.manager, "Erro ao gerar rota: " .. tostring(err), 2)
+    end
+end
+
+function AutoDirector:onActionRouteEnd()
+    if ADRouteSystem == nil then return end
+    local farmId = ADUtils.getLocalFarmId()
+    local x, z = ADRouteSystem.getPlayerPosAndDir()
+    if x == nil or z == nil then return end
+    local fieldId = ADRouteSystem.resolveTargetFieldId(farmId, x, z)
+    if fieldId <= 0 then return end
+    ADRouteSystem.setEndPoint(farmId, fieldId, x, z)
+    showQuickBanner(self.manager, string.format("FIM da rota F%d definido em (%.0f, %.0f)!", fieldId, x, z), 3)
+end
+
+function AutoDirector:onActionRoutePark()
+    if ADRouteSystem == nil then return end
+    local farmId = ADUtils.getLocalFarmId()
+    local x, z = ADRouteSystem.getPlayerPosAndDir()
+    if x == nil or z == nil then return end
+    local fieldId = ADRouteSystem.resolveTargetFieldId(farmId, x, z)
+    if fieldId <= 0 then return end
+    ADRouteSystem.setParkPoint(farmId, fieldId, x, z)
+    showQuickBanner(self.manager, string.format("GARAGEM da rota F%d definida em (%.0f, %.0f)!", fieldId, x, z), 3)
+end
+
+function AutoDirector:onActionRouteRecord()
+    if ADRouteSystem == nil then return end
+    if ADRouteSystem.isRecording() then
+        local route, pts = ADRouteSystem.stopAndSaveRecording()
+        if route ~= nil then
+            showQuickBanner(self.manager, string.format("Rota gravada salva para F%d (%d pts)!", route.fieldId, pts), 3)
+        else
+            showQuickBanner(self.manager, "Gravação cancelada (poucos pontos).", 2)
+        end
+    else
+        local farmId = ADUtils.getLocalFarmId()
+        local x, z = ADRouteSystem.getPlayerPosAndDir()
+        local fieldId = ADRouteSystem.resolveTargetFieldId(farmId, x, z)
+        if fieldId <= 0 then
+            showQuickBanner(self.manager, "Nenhum campo próprio encontrado para gravar rota!", 2)
+            return
+        end
+        local veh = g_currentMission ~= nil and g_currentMission.controlledVehicle or nil
+        local ok = ADRouteSystem.startRecording(farmId, fieldId, veh)
+        if ok then
+            showQuickBanner(self.manager, string.format("Gravando rota livre p/ F%d! Dirija e aperte Alt+G para salvar.", fieldId), 3)
+        end
+    end
+end
+
 -- Register global input bindings cleanly across mission, ONFOOT, and VEHICLE contexts
 local function registerActionEventsHook()
     if g_inputBinding == nil or InputAction == nil then
         return
     end
-    if InputAction.AUTODIRECTOR_OPEN_MENU ~= nil then
-        local _, eventId = g_inputBinding:registerActionEvent(
-            InputAction.AUTODIRECTOR_OPEN_MENU, AutoDirector, AutoDirector.onActionOpenMenu, false, true, false, true
-        )
-        if eventId ~= nil then
-            g_inputBinding:setActionEventTextPriority(eventId, GS_PRIO_NORMAL)
-            g_inputBinding:setActionEventTextVisibility(eventId, false)
+    local function reg(actionName, fn, prio, visible)
+        if InputAction[actionName] ~= nil then
+            local _, eventId = g_inputBinding:registerActionEvent(
+                InputAction[actionName], AutoDirector, fn, false, true, false, true
+            )
+            if eventId ~= nil then
+                g_inputBinding:setActionEventTextPriority(eventId, prio)
+                g_inputBinding:setActionEventTextVisibility(eventId, visible)
+            end
         end
     end
-    if InputAction.AUTODIRECTOR_TOGGLE_HUD ~= nil then
-        local _, eventId = g_inputBinding:registerActionEvent(
-            InputAction.AUTODIRECTOR_TOGGLE_HUD, AutoDirector, AutoDirector.onActionToggleHud, false, true, false, true
-        )
-        if eventId ~= nil then
-            g_inputBinding:setActionEventTextPriority(eventId, GS_PRIO_LOW)
-            g_inputBinding:setActionEventTextVisibility(eventId, false)
-        end
-    end
-    if InputAction.AUTODIRECTOR_TOGGLE_NOCLIP ~= nil then
-        local _, eventId = g_inputBinding:registerActionEvent(
-            InputAction.AUTODIRECTOR_TOGGLE_NOCLIP, AutoDirector, AutoDirector.onActionToggleNoClip, false, true, false, true
-        )
-        if eventId ~= nil then
-            g_inputBinding:setActionEventTextPriority(eventId, GS_PRIO_NORMAL)
-            g_inputBinding:setActionEventTextVisibility(eventId, true)
-        end
-    end
+    reg("AUTODIRECTOR_OPEN_MENU", AutoDirector.onActionOpenMenu, GS_PRIO_NORMAL, false)
+    reg("AUTODIRECTOR_TOGGLE_HUD", AutoDirector.onActionToggleHud, GS_PRIO_LOW, false)
+    reg("AUTODIRECTOR_TOGGLE_NOCLIP", AutoDirector.onActionToggleNoClip, GS_PRIO_NORMAL, true)
+    reg("AUTODIRECTOR_TOGGLE_ROUTES_3D", AutoDirector.onActionToggleRoutes3D, GS_PRIO_LOW, false)
+    reg("AUTODIRECTOR_ROUTE_START", AutoDirector.onActionRouteStart, GS_PRIO_LOW, false)
+    reg("AUTODIRECTOR_ROUTE_END", AutoDirector.onActionRouteEnd, GS_PRIO_LOW, false)
+    reg("AUTODIRECTOR_ROUTE_PARK", AutoDirector.onActionRoutePark, GS_PRIO_LOW, false)
+    reg("AUTODIRECTOR_ROUTE_RECORD", AutoDirector.onActionRouteRecord, GS_PRIO_LOW, false)
 end
 
 addModEventListener(AutoDirector)
