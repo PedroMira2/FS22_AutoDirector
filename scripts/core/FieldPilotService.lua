@@ -446,9 +446,9 @@ function ADFieldPilot.generateFieldWaypoints(field, vehicle, workingWidth)
         end
     end
 
-    -- 5. Assemble dense 4m waypoints + smooth 4-point rounded U-turns between rows
+    -- 5. Assemble structured course: aligned APPROACH -> exact straight ROW lines -> wide rounded TURN arcs
     local waypoints = {}
-    local wpSpacing = 4.0
+    local turnOut = math.max(8.5, width * 1.15)
 
     for i, r in ipairs(rows) do
         local forward = ((i % 2) == 1)
@@ -460,38 +460,69 @@ function ADFieldPilot.generateFieldWaypoints(field, vehicle, workingWidth)
         local uB = forward and r.uEnd or r.uStart
         local dirSign = forward and 1 or -1
 
-        -- Smooth rounded U-turn arc from previous row's end to this row's start
-        if i > 1 and #waypoints > 0 then
-            local prevR = rows[i - 1]
-            local prevDirSign = -dirSign
-            local prevEndU = (prevDirSign > 0) and prevR.uEnd or prevR.uStart
-            local turnOut = 6.5 -- meters beyond row end for clean turning radius
-            local uPeak = (prevDirSign > 0)
-                and (math.max(prevEndU, uA) + turnOut)
-                or (math.min(prevEndU, uA) - turnOut)
-            local vMid = (prevR.v + r.v) * 0.5
-            local v1 = prevR.v + (r.v - prevR.v) * 0.25
-            local v2 = prevR.v + (r.v - prevR.v) * 0.75
+        local sx, sz = uvToWorld(uA, r.v)
+        local ex, ez = uvToWorld(uB, r.v)
+        local dx, dz = ex - sx, ez - sz
+        local rowLen = math.sqrt(dx * dx + dz * dz)
 
-            local turnPts = {
-                { prevEndU + prevDirSign * (turnOut * 0.65), v1 },
-                { uPeak, vMid },
-                { uA - dirSign * (turnOut * 0.65), v2 },
-                { uA - dirSign * 2.5, r.v }, -- align straight before entering next row!
-            }
-            for _, tp in ipairs(turnPts) do
-                local tx, tz = uvToWorld(tp[1], tp[2])
-                table.insert(waypoints, { x = tx, z = tz, isWork = false, isTurn = true })
+        if rowLen >= 4.0 then
+            local rDirX, rDirZ = dx / rowLen, dz / rowLen
+
+            if i == 1 then
+                -- Aligned entry point 4m before the start of Row 1 so machine enters straight
+                local ax, az = uvToWorld(uA - dirSign * 4.0, r.v)
+                table.insert(waypoints, {
+                    kind = "APPROACH",
+                    x = ax,
+                    z = az,
+                    isWork = false,
+                    isTurn = false,
+                })
+            else
+                -- Wide, smooth 4-point headland U-turn arc aligned straight into next row
+                local prevR = rows[i - 1]
+                local prevDirSign = -dirSign
+                local prevEndU = (prevDirSign > 0) and prevR.uEnd or prevR.uStart
+                local uPeak = (prevDirSign > 0)
+                    and (math.max(prevEndU, uA) + turnOut)
+                    or (math.min(prevEndU, uA) - turnOut)
+                local vMid = (prevR.v + r.v) * 0.5
+                local v1 = prevR.v + (r.v - prevR.v) * 0.25
+                local v2 = prevR.v + (r.v - prevR.v) * 0.75
+
+                local turnPts = {
+                    { prevEndU + prevDirSign * (turnOut * 0.65), v1 },
+                    { uPeak, vMid },
+                    { uA - dirSign * (turnOut * 0.65), v2 },
+                    { uA - dirSign * 4.0, r.v }, -- straight lead-in aligned with next row!
+                }
+                for _, tp in ipairs(turnPts) do
+                    local tx, tz = uvToWorld(tp[1], tp[2])
+                    table.insert(waypoints, {
+                        kind = "TURN",
+                        x = tx,
+                        z = tz,
+                        isWork = false,
+                        isTurn = true,
+                    })
+                end
             end
-        end
 
-        local rowDist = math.abs(uB - uA)
-        local numSegs = math.max(2, math.ceil(rowDist / wpSpacing))
-        for s = 0, numSegs do
-            local alpha = s / numSegs
-            local u = uA + (uB - uA) * alpha
-            local wx, wz = uvToWorld(u, r.v)
-            table.insert(waypoints, { x = wx, z = wz, isWork = true, isTurn = false })
+            -- Exact straight work row from field edge to opposite field edge!
+            table.insert(waypoints, {
+                kind = "ROW",
+                x = ex,
+                z = ez,
+                startX = sx,
+                startZ = sz,
+                endX = ex,
+                endZ = ez,
+                dirX = rDirX,
+                dirZ = rDirZ,
+                len = rowLen,
+                isWork = true,
+                isTurn = false,
+            })
         end
     end
 
@@ -696,9 +727,10 @@ local function hasPassedWaypoint(vx, vz, waypoints, wpIndex)
 end
 
 -- Steer `vehicle` smoothly toward world target (tx, tz) using FS22's verified
--- AIVehicleUtil.driveToPoint with safe Pure-Pursuit clamping so curvature never
--- flips sign when a target is beside or behind the vehicle.
-local function steerVehicleToward(vehicle, dt, tx, tz, maxSpeedKmh, moveForwards)
+-- AIVehicleUtil.driveToPoint with Pure-Pursuit lookahead damping so straight
+-- rows track laser-straight (zero S-curve "minhoca" oscillation) and rear
+-- targets never flip curvature sign.
+local function steerVehicleToward(vehicle, dt, tx, tz, maxSpeedKmh, moveForwards, lookaheadCap)
     safeCall(vehicle, "raiseActive")
     if vehicle.getIsMotorStarted ~= nil and vehicle.startMotor ~= nil then
         local okM, started = pcall(vehicle.getIsMotorStarted, vehicle)
@@ -726,7 +758,7 @@ local function steerVehicleToward(vehicle, dt, tx, tz, maxSpeedKmh, moveForwards
         end
     end
 
-    local pX, pZ = 0, moveForwards and 6 or -6
+    local pX, pZ = 0, moveForwards and 10 or -10
     if worldToLocal ~= nil then
         local okL, lx, _, lz = pcall(worldToLocal, steerNode, tx, ty, tz)
         if okL and lx ~= nil and lz ~= nil then
@@ -734,24 +766,20 @@ local function steerVehicleToward(vehicle, dt, tx, tz, maxSpeedKmh, moveForwards
         end
     end
 
-    -- Normalize to a smooth Pure-Pursuit lookahead circle (~6.5m) and prevent
-    -- curvature sign-flip when target is beside or behind the vehicle.
+    -- Preserve long lookahead (12.5m) on straight rows so curvature = 2*e / L^2
+    -- is silky-smooth and heavily damped (zero zig-zag / "minhoca"!).
+    local cap = lookaheadCap or 12.5
     local safeX, safeZ = pX, pZ
     local dist = math.sqrt(safeX * safeX + safeZ * safeZ)
     if dist < 0.05 then
-        safeX, safeZ = 0, moveForwards and 6.0 or -6.0
-    else
-        local desiredR = math.min(dist, 8.0)
-        if desiredR < 3.5 then
-            desiredR = 3.5
-        end
-        safeX = (safeX / dist) * desiredR
-        safeZ = (safeZ / dist) * desiredR
+        safeX, safeZ = 0, moveForwards and cap or -cap
+    elseif dist > cap then
+        safeX = (safeX / dist) * cap
+        safeZ = (safeZ / dist) * cap
     end
 
     local effectiveSpeed = maxSpeedKmh
     if moveForwards and safeZ < 1.5 then
-        -- Target is beside/behind: turn sharply in the right direction at reduced speed
         safeZ = 1.5
         safeX = (safeX >= 0 and 1 or -1) * math.max(math.abs(safeX), 5.5)
         effectiveSpeed = math.min(effectiveSpeed, 6.5)
@@ -760,8 +788,7 @@ local function steerVehicleToward(vehicle, dt, tx, tz, maxSpeedKmh, moveForwards
         safeX = (safeX >= 0 and 1 or -1) * math.max(math.abs(safeX), 5.5)
         effectiveSpeed = math.min(effectiveSpeed, 6.0)
     elseif math.abs(safeX) > math.abs(safeZ) * 0.65 then
-        -- Slow down smoothly on sharper turns
-        effectiveSpeed = math.min(effectiveSpeed, 8.5)
+        effectiveSpeed = math.min(effectiveSpeed, 8.0)
     end
 
     if AIVehicleUtil ~= nil and AIVehicleUtil.driveToPoint ~= nil then
@@ -825,13 +852,28 @@ function ADFieldPilot.update(dt)
                                 job.phase = "WORK"
                                 job.phaseTimerMs = 0
                                 job.verifyTimerMs = 0
+                                -- Advance past APPROACH point straight onto Row 1
+                                if wp.kind == "APPROACH" and job.waypoints[job.wpIndex + 1] ~= nil then
+                                    job.wpIndex = job.wpIndex + 1
+                                end
                             end
                         else
-                            -- Advance waypoint on proximity OR clean pass-through (prevents circling!)
-                            local reachDist = (job.mode == ADFieldPilot.MODE.GOTO) and (job.stopRadius or 8.0)
-                                or (wp.isTurn and 4.0 or 3.5)
-                            local reached = (dist <= reachDist)
-                                or (job.mode == ADFieldPilot.MODE.FIELDWORK and job.phase == "WORK" and hasPassedWaypoint(vx, vz, job.waypoints, job.wpIndex))
+                            -- Determine segment completion:
+                            --   ROW: finishes ONLY when projected `along` reaches the exact far edge!
+                            --   TURN / APPROACH / GOTO: proximity or pass-through.
+                            local reached = false
+                            local rowAlong = 0
+                            if wp.kind == "ROW" then
+                                rowAlong = (vx - wp.startX) * wp.dirX + (vz - wp.startZ) * wp.dirZ
+                                reached = (rowAlong >= (wp.len - 1.0))
+                                local frac = ADUtils.clamp(rowAlong / math.max(1.0, wp.len), 0, 1)
+                                job.progress = math.min(1.0, (job.wpIndex - 1 + frac) / math.max(1, #job.waypoints))
+                            else
+                                local reachDist = (job.mode == ADFieldPilot.MODE.GOTO) and (job.stopRadius or 8.0)
+                                    or (wp.kind == "APPROACH" and 5.0 or 5.5)
+                                reached = (dist <= reachDist)
+                                    or (job.mode == ADFieldPilot.MODE.FIELDWORK and job.phase == "WORK" and wp.kind == "TURN" and hasPassedWaypoint(vx, vz, job.waypoints, job.wpIndex))
+                            end
 
                             if reached then
                                 if job.mode == ADFieldPilot.MODE.FIELDWORK and job.phase == "APPROACH" then
@@ -885,7 +927,7 @@ function ADFieldPilot.update(dt)
                                 if job.reverseTimerMs > 0 then
                                     job.reverseTimerMs = job.reverseTimerMs - dt
                                     local rx, rz = vx - (wp.x - vx), vz - (wp.z - vz)
-                                    steerVehicleToward(vehicle, dt, rx + 3, rz, 6.0, false)
+                                    steerVehicleToward(vehicle, dt, rx + 3, rz, 6.0, false, 8.0)
                                 else
                                     if spd < 0.35 then
                                         job.stuckTimerMs = job.stuckTimerMs + dt
@@ -909,15 +951,16 @@ function ADFieldPilot.update(dt)
                                         end
                                     else
                                         local targetSpeed = job.maxSpeedKmh or 14.0
-                                        local lookahead = 8.0
+                                        local gx, gz = wp.x, wp.z
+                                        local lookaheadCap = 10.0
+
                                         if job.mode == ADFieldPilot.MODE.FIELDWORK then
-                                            if job.phase == "APPROACH" then
-                                                targetSpeed = 16.0
-                                                lookahead = 9.0
-                                            elseif wp.isTurn then
-                                                targetSpeed = 7.5
-                                                lookahead = 5.5
-                                            else
+                                            if wp.kind == "ROW" then
+                                                -- Laser-straight GPS line projection: aim 12.5m ahead strictly ON the row line!
+                                                local targetAlong = math.min(wp.len + 1.5, math.max(0, rowAlong) + 12.5)
+                                                gx = wp.startX + wp.dirX * targetAlong
+                                                gz = wp.startZ + wp.dirZ * targetAlong
+                                                lookaheadCap = 14.0
                                                 local lim = 11.0
                                                 if vehicle.getSpeedLimit ~= nil then
                                                     local okSL, sl = pcall(vehicle.getSpeedLimit, vehicle, true)
@@ -926,17 +969,18 @@ function ADFieldPilot.update(dt)
                                                     end
                                                 end
                                                 targetSpeed = math.min(lim, 12.0)
-                                                lookahead = 6.5
+                                            elseif job.phase == "APPROACH" or wp.kind == "APPROACH" then
+                                                targetSpeed = 16.0
+                                                lookaheadCap = 10.0
+                                            elseif wp.isTurn then
+                                                targetSpeed = 7.5
+                                                lookaheadCap = 7.5
                                             end
                                         elseif dist < 18 then
                                             targetSpeed = math.max(5.0, targetSpeed * (dist / 18.0))
                                         end
 
-                                        local gx, gz = wp.x, wp.z
-                                        if job.mode == ADFieldPilot.MODE.FIELDWORK and job.phase == "WORK" then
-                                            gx, gz = getLookaheadPoint(vx, vz, job.waypoints, job.wpIndex, lookahead)
-                                        end
-                                        steerVehicleToward(vehicle, dt, gx, gz, targetSpeed, true)
+                                        steerVehicleToward(vehicle, dt, gx, gz, targetSpeed, true, lookaheadCap)
                                     end
                                 end
                             end

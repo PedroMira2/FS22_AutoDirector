@@ -212,3 +212,135 @@ function ADFleetService.applySpeedLimit(farmId, speedKmh)
     end
     return count
 end
+
+-- #11 Vehicle NoClip mode: keeps terrain/ground contact while disabling collisions
+-- against walls, fences, buildings, trees, poles, and other vehicles. Restores exact
+-- original collision masks on every component & attached implement when disabled.
+ADFleetService.noclipState = {}
+
+local function getNoClipKeepMask()
+    local keep = 0
+    if CollisionFlag ~= nil then
+        keep = (CollisionFlag.TERRAIN or 256)
+            + (CollisionFlag.TERRAIN_DELTA or 512)
+            + (CollisionFlag.TRIGGER_VEHICLE or 0)
+            + (CollisionFlag.FILLABLE or 0)
+    else
+        keep = 256 + 512 -- TERRAIN + TERRAIN_DELTA
+    end
+    return keep
+end
+
+local function applyNoClipRecursive(node, savedMasks, keepMask)
+    if node == nil or node == 0 then
+        return
+    end
+    if getCollisionMask ~= nil and setCollisionMask ~= nil then
+        local okG, origMask = pcall(getCollisionMask, node)
+        if okG and origMask ~= nil and origMask ~= 0 and savedMasks[node] == nil then
+            savedMasks[node] = origMask
+            local newMask = 0
+            if bitAND ~= nil then
+                newMask = bitAND(origMask, keepMask)
+            else
+                -- Lua 5.1 fallback preserving TERRAIN bit (256)
+                newMask = (math.floor(origMask / 256) % 2 == 1) and 256 or 0
+            end
+            pcall(setCollisionMask, node, newMask)
+        end
+    end
+    if getNumOfChildren ~= nil and getChildAt ~= nil then
+        local okN, num = pcall(getNumOfChildren, node)
+        if okN and num ~= nil and num > 0 then
+            for i = 0, num - 1 do
+                local okC, child = pcall(getChildAt, node, i)
+                if okC and child ~= nil and child ~= 0 then
+                    applyNoClipRecursive(child, savedMasks, keepMask)
+                end
+            end
+        end
+    end
+end
+
+function ADFleetService.setVehicleNoClip(vehicle, enabled)
+    if vehicle == nil then
+        return false
+    end
+    local rootVeh = (vehicle.rootVehicle ~= nil) and vehicle.rootVehicle or vehicle
+    local vid = rootVeh.id or 0
+    if vid <= 0 then
+        return false
+    end
+
+    if enabled then
+        if ADFleetService.noclipState[vid] ~= nil then
+            return true
+        end
+        local savedMasks = {}
+        local keepMask = getNoClipKeepMask()
+        local allObjs = (ADFieldJobService ~= nil and ADFieldJobService.collectVehicleAttachments ~= nil)
+            and ADFieldJobService.collectVehicleAttachments(rootVeh)
+            or { rootVeh }
+        for _, obj in ipairs(allObjs) do
+            if obj.components ~= nil then
+                for _, comp in ipairs(obj.components) do
+                    if comp ~= nil and comp.node ~= nil then
+                        applyNoClipRecursive(comp.node, savedMasks, keepMask)
+                    end
+                end
+            elseif obj.rootNode ~= nil then
+                applyNoClipRecursive(obj.rootNode, savedMasks, keepMask)
+            end
+        end
+        ADFleetService.noclipState[vid] = {
+            savedMasks = savedMasks,
+            active = true,
+        }
+        return true
+    else
+        local entry = ADFleetService.noclipState[vid]
+        if entry ~= nil and entry.savedMasks ~= nil and setCollisionMask ~= nil then
+            for node, origMask in pairs(entry.savedMasks) do
+                if node ~= nil and node ~= 0 then
+                    pcall(setCollisionMask, node, origMask)
+                end
+            end
+        end
+        ADFleetService.noclipState[vid] = nil
+        return false
+    end
+end
+
+function ADFleetService.toggleVehicleNoClip(vehicle)
+    if vehicle == nil then
+        return false, "-"
+    end
+    local rootVeh = (vehicle.rootVehicle ~= nil) and vehicle.rootVehicle or vehicle
+    local currentlyOn = ADFleetService.isVehicleNoClip(rootVeh)
+    local nowOn = ADFleetService.setVehicleNoClip(rootVeh, not currentlyOn)
+    local name = (ADFieldJobService ~= nil and ADFieldJobService.getVehicleDisplayName(rootVeh)) or tostring(rootVeh.name or "Vehicle")
+    return nowOn, name
+end
+
+function ADFleetService.isVehicleNoClip(vehicle)
+    if vehicle == nil then
+        return false
+    end
+    local rootVeh = (vehicle.rootVehicle ~= nil) and vehicle.rootVehicle or vehicle
+    local vid = rootVeh.id or 0
+    return vid > 0 and ADFleetService.noclipState[vid] ~= nil and ADFleetService.noclipState[vid].active == true
+end
+
+function ADFleetService.clearAllNoClip()
+    for vid, entry in pairs(ADFleetService.noclipState) do
+        if entry ~= nil and entry.savedMasks ~= nil and setCollisionMask ~= nil then
+            for node, origMask in pairs(entry.savedMasks) do
+                if node ~= nil and node ~= 0 then
+                    pcall(setCollisionMask, node, origMask)
+                end
+            end
+        end
+        ADFleetService.noclipState[vid] = nil
+    end
+    ADFleetService.noclipState = {}
+end

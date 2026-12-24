@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8" standalone="no" ?>
 <modDesc descVersion="80">
     <author>AutoDirector Team</author>
-    <version>1.6.1.0</version>
+    <version>1.7.0.0</version>
 
     <title>
         <en>Auto Director - Autonomous Farm Employees</en>
@@ -9,26 +9,28 @@
     </title>
 
     <description>
-        <en><![CDATA[Complete multiplayer-first farm automation & command suite for Farming Simulator 22 (v1.3).
+        <en><![CDATA[Complete multiplayer-first farm automation & command suite for Farming Simulator 22 (v1.7).
 
 All 20+ systems in one lightweight, server-authoritative mod:
-- Full crop lifecycle (soil prep, direct-drill skip, silo-first supplies, mid-job refill, double-fertilization, lime & weed control, combine unloading, AIJobDeliver transport, peak-price selling, bale collection, crop rotation)
+- Mod-owned realistic NPC Pilot (ADFieldPilot): laser-straight GPS row guidance, real field boundary recognition, auto unfold/lower/activate, and return home
+- Full crop lifecycle (lime, soil prep, direct-drill skip, silo-first supplies, mid-job refill, automatic 100% fertilization & weed control, combine unloading, AIJobDeliver transport, peak-price selling, bale collection, crop rotation)
 - Maintenance & husbandry (auto-refuel, auto-repair, animal food/water, greenhouses, auto-sell factory outputs, auto-expand fields)
-- Fleet & driving tools (Chauffeur to Shop/Silo/Field, Follow-Me convoy, Park Idle Vehicles, Quick Teleport, Fleet Speed Limit)
+- Fleet & driving tools (Vehicle NoClip Alt+N, Chauffeur to Shop/Silo/Field, Follow-Me convoy, Park Idle Vehicles, Quick Teleport, Fleet Speed Limit)
 - Finance & Admin (Add/Remove Money, Native Achievements Unlock, Smart Bank Loan with weekly interest, Subsidies, Time & Weather Control, Employee Profit Ranking, Order Templates, Multiplayer Audit Log & Priority Alerts)
 
 100% Multiplayer & Dedicated Server compatible with strict farmId/Admin validation.
-Hotkeys: Left Alt + D (panel) | Left Alt + H (HUD).]]></en>
-        <br><![CDATA[Suite completa de automação e comando de fazenda para Farming Simulator 22 (v1.3, Multiplayer-first).
+Hotkeys: Left Alt + D (panel) | Left Alt + H (HUD) | Left Alt + N (Vehicle NoClip).]]></en>
+        <br><![CDATA[Suite completa de automação e comando de fazenda para Farming Simulator 22 (v1.7, Multiplayer-first).
 
 Mais de 20 funções em um único mod leve e server-authoritative:
-- Ciclo completo de lavoura (preparo, plantio direto, insumos do silo primeiro, reabastecimento contínuo, 2ª fertilização, calcário, ervas daninhas, descarga da colheitadeira, entrega real AIJobDeliver, venda no pico, fardos e rotação de culturas)
+- Piloto próprio de NPC (ADFieldPilot): fileiras retas por GPS de borda a borda, reconhecimento real do campo, desdobramento/acionamento real de implementos e retorno à sede
+- Ciclo completo de lavoura (calcário, preparo, plantio direto, insumos do silo primeiro, reabastecimento contínuo, fertilização automática até 100%, ervas daninhas, descarga da colheitadeira, entrega real AIJobDeliver, venda no pico, fardos e rotação de culturas)
 - Manutenção e pecuária (combustível/reparo automático, comida/água de animais, estufas, venda automática de fábricas e auto-expansão de campos)
-- Frota e motorista (Motorista Particular p/ Loja/Silo/Campo, Comboio/Follow-Me, Estacionar Garagem, Teleporte Rápido e Velocidade da Frota)
+- Frota e motorista (NoClip no Veículo Alt+N, Motorista Particular p/ Loja/Silo/Campo, Comboio/Follow-Me, Estacionar Garagem, Teleporte Rápido e Velocidade da Frota)
 - Finanças e Admin (Adicionar/Remover Dinheiro, Desbloquear Conquistas, Empréstimo Bancário Inteligente, Subsídio, Clima e Horário, Ranking de Funcionários, Templates 1-Clique, Log de Auditoria e Alertas)
 
 100% compatível com Multiplayer e Servidor Dedicado com trava de Admin e isolamento por farmId.
-Atalhos: Alt Esquerdo + D (painel) | Alt Esquerdo + H (HUD).]]></br>
+Atalhos: Alt Esquerdo + D (painel) | Alt Esquerdo + H (HUD) | Alt Esquerdo + N (NoClip Veículo).]]></br>
     </description>
 
     <iconFilename>icon_autoDirector.png</iconFilename>
@@ -39,6 +41,7 @@ Atalhos: Alt Esquerdo + D (painel) | Alt Esquerdo + H (HUD).]]></br>
     <actions>
         <action name="AUTODIRECTOR_OPEN_MENU" category="ONFOOT VEHICLE" />
         <action name="AUTODIRECTOR_TOGGLE_HUD" category="ONFOOT VEHICLE" />
+        <action name="AUTODIRECTOR_TOGGLE_NOCLIP" category="VEHICLE" />
     </actions>
 
     <inputBinding>
@@ -47,6 +50,9 @@ Atalhos: Alt Esquerdo + D (painel) | Alt Esquerdo + H (HUD).]]></br>
         </actionBinding>
         <actionBinding action="AUTODIRECTOR_TOGGLE_HUD">
             <binding device="KB_MOUSE_DEFAULT" input="KEY_lalt KEY_h" />
+        </actionBinding>
+        <actionBinding action="AUTODIRECTOR_TOGGLE_NOCLIP">
+            <binding device="KB_MOUSE_DEFAULT" input="KEY_lalt KEY_n" />
         </actionBinding>
     </inputBinding>
 

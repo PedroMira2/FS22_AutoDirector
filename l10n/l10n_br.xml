@@ -170,5 +170,9 @@
         <e k="ad_hud_header" v="Diretor Autônomo" />
         <e k="ad_hud_more" v="+%d ordem(ns) ativa(s)" />
         <e k="ad_hud_profit" v="Lucro" />
+        <e k="input_AUTODIRECTOR_TOGGLE_NOCLIP" v="Diretor Autônomo: Ativar/Desativar NoClip no Veículo" />
+        <e k="ad_msg_noclip_on" v="NoClip ATIVADO em %s (atravessa paredes/obstáculos — Alt+N p/ desativar)" />
+        <e k="ad_msg_noclip_off" v="NoClip DESATIVADO em %s (colisão normal restaurada)" />
+        <e k="ad_hud_noclip_active" v="[ NOCLIP VEÍCULO ATIVO — Alt+N p/ desativar ]" />
     </elements>
 </l10n>

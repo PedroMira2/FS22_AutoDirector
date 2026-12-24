@@ -1541,7 +1541,12 @@ function ADDirectorManager:processOrder(order, dtMs)
                 self:setOrderState(order, ADConstants.STATE.HARVESTING, 72, info.cropTitle or "Ready!")
                 self:beginFieldStage(order, settings, "HARVEST", 1.0)
             elseif sameCrop then
-                self:setOrderState(order, ADConstants.STATE.WAITING_GROWTH, 58, string.format("%d/%d", info.growthState, info.maxGrowthState))
+                if info.sprayLevel ~= nil and info.sprayLevel < 2 and order.lastFertGrowthState ~= info.growthState then
+                    order.lastFertGrowthState = info.growthState
+                    self:setOrderState(order, ADConstants.STATE.RESUPPLY_FERT, 46, string.format("Fert %d%% -> +50%%", (info.sprayLevel or 0) * 50))
+                else
+                    self:setOrderState(order, ADConstants.STATE.WAITING_GROWTH, 58, string.format("%d/%d", info.growthState, info.maxGrowthState))
+                end
             else
                 if not ADFieldJobService.canCropBePlantedNow(order.cropName) then
                     self:setOrderState(order, ADConstants.STATE.WAITING_SEASON, 5, ADUtils.getFillTypeTitle(order.cropName))
@@ -1732,19 +1737,40 @@ function ADDirectorManager:processOrder(order, dtMs)
         end
 
     elseif st == ADConstants.STATE.WAITING_GROWTH then
-        local ready, gState, maxState = ADFieldJobService.isFieldReadyForHarvest(order.fieldId, order.cropName)
+        local field = ADFieldJobService.getFieldById(order.fieldId)
+        local info = ADFieldJobService.inspectField(field)
+        local ready = info.isReadyToHarvest and (order.cropName == nil or info.cropName == nil or string.upper(info.cropName) == string.upper(order.cropName))
+        local gState = info.growthState or 0
+        local maxState = info.maxGrowthState or 0
+        local needsRealFert = (info.sprayLevel ~= nil and info.sprayLevel < 2)
+            and (order.lastFertGrowthState ~= gState)
+            and ((order.fertPasses or 0) < 2)
+            and info.hasCrop and not ready
+        local hasWeeds = (ADAutomationService ~= nil and ADAutomationService.fieldHasWeeds ~= nil and ADAutomationService.fieldHasWeeds(field))
+        local needsRealWeed = settings.autoWeed and not order.weedDone and info.hasCrop and not ready
+            and ((gState >= 1 and gState <= 2 and maxState > 2) or hasWeeds)
+
         if ready then
             self:setOrderState(order, ADConstants.STATE.HARVESTING, 72, "Ready!")
             self:beginFieldStage(order, settings, "HARVEST", 1.0)
-        elseif settings.autoWeed and not order.weedDone and gState >= 1 and gState <= 2 and maxState > 2 then
-            self:setOrderState(order, ADConstants.STATE.WEEDING, 60, "Weed control")
+        elseif needsRealWeed then
+            self:setOrderState(order, ADConstants.STATE.WEEDING, 60, "Ervas daninhas")
             self:beginFieldStage(order, settings, "WEED", 0.5)
-        elseif settings.doubleFertilize and (order.fertPasses or 0) < 2 and gState >= 2 and gState < maxState then
+        elseif needsRealFert then
+            order.lastFertGrowthState = gState
+            local pctNow = (info.sprayLevel or 0) * 50
+            self:setOrderState(order, ADConstants.STATE.RESUPPLY_FERT, 64, string.format("Fert %d%% -> +50%%", pctNow))
+        elseif settings.doubleFertilize and (order.fertPasses or 0) < 2 and gState >= 2 and gState < maxState and info.sprayLevel == nil then
+            order.lastFertGrowthState = gState
             self:setOrderState(order, ADConstants.STATE.RESUPPLY_FERT, 64, "2a Fertilização (+100%)")
         elseif maxState > 0 then
             local ratio = ADUtils.clamp(ADUtils.safeDiv(gState, maxState, 0), 0, 1)
             order.progress = math.floor(58 + ratio * 13)
-            order.lastNote = string.format("%d/%d", gState, maxState)
+            if info.sprayLevel ~= nil then
+                order.lastNote = string.format("%d/%d | Fert %d%%", gState, maxState, math.min(100, info.sprayLevel * 50))
+            else
+                order.lastNote = string.format("%d/%d", gState, maxState)
+            end
         else
             order.stageTimerMs = order.stageTimerMs + dtMs
             order.lastNote = "Growing..."
