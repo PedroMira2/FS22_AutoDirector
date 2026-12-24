@@ -289,32 +289,41 @@ function ADAutopilotService.runCaretakerTick(manager, farmId)
     -- 1. Auto-resume orders that paused in ERROR waiting for a machine/trailer once one is free
     for _, order in pairs(manager.orders) do
         if order.farmId == farmId and order.state == ADConstants.STATE.ERROR then
-            local resumeState = (order.prevState ~= nil and order.prevState ~= ADConstants.STATE.ERROR and order.prevState ~= ADConstants.STATE.PAUSED)
-                and order.prevState or ADConstants.STATE.QUEUED
-            local role = manager:roleForState(resumeState)
-            if resumeState == ADConstants.STATE.LOGISTICS_DELIVER then
-                role = "TRAILER"
-            end
-            local canResume = (role == nil)
-            if role ~= nil then
-                local field = ADFieldJobService.getFieldById(order.fieldId)
-                local fx, fz = nil, nil
-                if field ~= nil then
-                    fx, fz = ADFieldJobService.getFieldCenter(field)
+            local noMoneyText = ADUtils.getText("ad_msg_no_money")
+            if order.lastNote == noMoneyText and ADUtils.getFarmMoney(farmId) < 2000 then
+                -- Don't spam-resume while farm is still broke
+            else
+                local resumeState = (order.prevState ~= nil and order.prevState ~= ADConstants.STATE.ERROR and order.prevState ~= ADConstants.STATE.PAUSED)
+                    and order.prevState or ADConstants.STATE.QUEUED
+                local role = manager:roleForState(resumeState)
+                if resumeState == ADConstants.STATE.LOGISTICS_DELIVER then
+                    role = "TRAILER"
+                elseif resumeState == ADConstants.STATE.RESUPPLY_SEED then
+                    role = "PLANT"
+                elseif resumeState == ADConstants.STATE.RESUPPLY_FERT then
+                    role = "FERTILIZE"
                 end
-                local match = ADFieldJobService.findBestEquipmentForRole(farmId, role, order.cropName, busy, fx, fz, false)
-                if match ~= nil and not match.missingHeader then
-                    canResume = true
+                local canResume = (role == nil)
+                if role ~= nil then
+                    local field = ADFieldJobService.getFieldById(order.fieldId)
+                    local fx, fz = nil, nil
+                    if field ~= nil then
+                        fx, fz = ADFieldJobService.getFieldCenter(field)
+                    end
+                    local match = ADFieldJobService.findBestEquipmentForRole(farmId, role, order.cropName, busy, fx, fz, false)
+                    if match ~= nil and not match.missingHeader then
+                        canResume = true
+                    end
                 end
-            end
-            if canResume then
-                order.state = resumeState
-                order.lastNote = ""
-                order.retryCount = 0
-                order.stageTimerMs = 0
-                order.needsDispatch = (manager:roleForState(resumeState) ~= nil)
-                resumed = resumed + 1
-                manager.dirty = true
+                if canResume then
+                    order.state = resumeState
+                    order.lastNote = ""
+                    order.retryCount = 0
+                    order.stageTimerMs = 0
+                    order.needsDispatch = (manager:roleForState(resumeState) ~= nil)
+                    resumed = resumed + 1
+                    manager.dirty = true
+                end
             end
         end
     end

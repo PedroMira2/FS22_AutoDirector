@@ -298,6 +298,8 @@ function ADDirectorManager:countRunningOrders(farmId)
         if order.farmId == farmId
             and order.state ~= ADConstants.STATE.QUEUED
             and order.state ~= ADConstants.STATE.WAITING_SEASON
+            and order.state ~= ADConstants.STATE.WAITING_GROWTH
+            and order.state ~= ADConstants.STATE.WAITING_PRICE
             and order.state ~= ADConstants.STATE.COMPLETED
             and order.state ~= ADConstants.STATE.CANCELLED
             and order.state ~= ADConstants.STATE.PAUSED
@@ -687,7 +689,7 @@ function ADDirectorManager:roleForState(state)
     if state == ADConstants.STATE.PREPARE_SOIL then return "SOIL_PREP", 0.8 end
     if state == ADConstants.STATE.PLANTING then return "PLANT", 0.9 end
     if state == ADConstants.STATE.FERTILIZING then return "FERTILIZE", 0.6 end
-    if state == ADConstants.STATE.LIMING then return "FERTILIZE", 0.6 end
+    if state == ADConstants.STATE.LIMING then return "LIME", 0.6 end
     if state == ADConstants.STATE.WEEDING then return "WEED", 0.5 end
     if state == ADConstants.STATE.HARVESTING then return "HARVEST", 1.0 end
     return nil, 1.0
@@ -772,6 +774,13 @@ function ADDirectorManager:beginFieldStage(order, settings, role, durationFactor
             if okHerb then
                 order.fertilizerCost = (order.fertilizerCost or 0) + (hCost or 0)
             end
+        elseif role == "LIME" then
+            local okLime, _, _, lCost = ADLogisticsService.acquireAndLoadSupply(
+                order.farmId, { "LIME" }, order.areaHa * 2800, vehicle, settings.freightPct
+            )
+            if okLime then
+                order.fertilizerCost = (order.fertilizerCost or 0) + (lCost or 0)
+            end
         end
 
         self:maintainActiveVehicle(order, vehicle, settings)
@@ -851,7 +860,7 @@ function ADDirectorManager:beginFieldStage(order, settings, role, durationFactor
     end
     if order.state == ADConstants.STATE.LIMING then
         order.limeDone = true
-        self:setOrderState(order, ADConstants.STATE.RESUPPLY_SEED, 18, "Lime skipped")
+        self:setOrderState(order, ADConstants.STATE.QUEUED, 10, "Lime skipped")
         return false
     end
     if role == "FERTILIZE" then
@@ -953,7 +962,7 @@ function ADDirectorManager:tryStartRealDelivery(order, settings, preselectedVehi
     local pricePerLiter = 0
     local fillTypeIdx = ADUtils.getFillTypeIndexByName(order.cropName)
 
-    if order.sellStrategy == ADConstants.SELL.SELL_NOW then
+    if order.sellStrategy == ADConstants.SELL.SELL_NOW or order.deliverForceSellNow then
         local best = ADLogisticsService.findBestSellingStation(order.cropName)
         if best ~= nil and best.station ~= nil then
             targetStation = best.station
@@ -1040,7 +1049,7 @@ function ADDirectorManager:tryStartRealDelivery(order, settings, preselectedVehi
 
     local loadQty = order.harvestLiters
     local pulledFromSilo = 0
-    if order.cycleType == ADConstants.CYCLE.SELL_FROM_SILO then
+    if order.cycleType == ADConstants.CYCLE.SELL_FROM_SILO or order.deliverFromSilo then
         pulledFromSilo = ADLogisticsService.takeFromFarmStorage(order.farmId, order.cropName, loadQty)
         if pulledFromSilo <= 0 then
             return false, "silo_empty"
@@ -1248,7 +1257,7 @@ function ADDirectorManager:processOrder(order, dtMs)
             local stopClass = order.lastAIStopClass or ""
             local stopText = order.lastAIStopText or ""
             local leftover = ADLogisticsService.drainTrailer(order.farmId, vehicle, order.cropName)
-            if leftover > 0 and order.cycleType == ADConstants.CYCLE.SELL_FROM_SILO then
+            if leftover > 0 and (order.cycleType == ADConstants.CYCLE.SELL_FROM_SILO or order.deliverFromSilo) then
                 ADLogisticsService.addToFarmStorage(order.farmId, order.cropName, leftover)
             end
             local physicallyDelivered = math.max(0, (order.loadedOnTrailerLiters or 0) - leftover)
@@ -1256,10 +1265,12 @@ function ADDirectorManager:processOrder(order, dtMs)
             local finishVeh = vehicle
             self:releaseVehicle(order)
 
-            if order.sellStrategy == ADConstants.SELL.SELL_NOW and physicallyDelivered > 0 then
+            if (order.sellStrategy == ADConstants.SELL.SELL_NOW or order.deliverForceSellNow) and physicallyDelivered > 0 then
                 local rev = physicallyDelivered * (order.deliverPricePerLiter or 0)
                 order.revenue = (order.revenue or 0) + rev
                 self:recordWorkerMetric(order.farmId, order.workerName, rev, 0, 0, 0)
+            elseif order.sellStrategy == ADConstants.SELL.SELL_BEST_MONTH and not order.deliverForceSellNow and physicallyDelivered > 0 then
+                order.storedForSaleLiters = (order.storedForSaleLiters or 0) + physicallyDelivered
             end
 
             order.harvestLiters = remainingUnloaded
@@ -1286,7 +1297,7 @@ function ADDirectorManager:processOrder(order, dtMs)
                 end
                 self:completeLogisticsDirect(order, settings)
             else
-                if order.sellStrategy == ADConstants.SELL.SELL_BEST_MONTH then
+                if order.sellStrategy == ADConstants.SELL.SELL_BEST_MONTH and not order.deliverForceSellNow then
                     if finishVeh ~= nil and ADFleetService ~= nil then
                         local hx, hz = ADFleetService.getFarmHomePosition(order.farmId)
                         if ADFieldPilot ~= nil then
@@ -1837,15 +1848,17 @@ function ADDirectorManager:processOrder(order, dtMs)
             if ratio >= ADConstants.BEST_PRICE_RATIO then
                 if settings.logisticsMode == ADConstants.MODE.REALISTIC then
                     local avail = ADLogisticsService.getFarmStorageAmount(order.farmId, order.cropName)
-                    local want = (order.harvestLiters ~= nil and order.harvestLiters > 0) and math.min(avail, order.harvestLiters) or avail
+                    local stored = (order.storedForSaleLiters ~= nil and order.storedForSaleLiters > 0) and order.storedForSaleLiters or order.harvestLiters
+                    local want = (stored ~= nil and stored > 0) and math.min(avail, stored) or avail
                     if want <= 0 then
                         self:finishOrderOrRepeat(order, ADUtils.getText("ad_msg_silo_empty"))
                         return
                     end
-                    local pulled = ADLogisticsService.takeFromFarmStorage(order.farmId, order.cropName, want)
-                    order.harvestLiters = pulled > 0 and pulled or want
+                    -- Let tryStartRealDelivery pull from silo right before loading trailer (prevents double-pull & preserves sellStrategy!)
+                    order.harvestLiters = want
                     order.realHarvestMeasured = true
-                    order.sellStrategy = ADConstants.SELL.SELL_NOW
+                    order.deliverFromSilo = true
+                    order.deliverForceSellNow = true
                     self:setOrderState(order, ADConstants.STATE.LOGISTICS_DELIVER, 94, best.name)
                 else
                     self:setOrderState(order, ADConstants.STATE.SELLING, 96, best.name)
@@ -1900,6 +1913,9 @@ function ADDirectorManager:advanceAfterStage(order, settings)
         self:setOrderState(order, ADConstants.STATE.RESUPPLY_FERT, 42, "")
     elseif st == ADConstants.STATE.FERTILIZING then
         order.fertPasses = (order.fertPasses or 0) + 1
+        local field = ADFieldJobService.getFieldById(order.fieldId)
+        local info = ADFieldJobService.inspectField(field)
+        order.lastFertGrowthState = info.growthState or 0
         if order.cycleType == ADConstants.CYCLE.PLANT_ONLY then
             self:finishOrderOrRepeat(order, ADUtils.getText("ad_msg_plant_done"))
         else
@@ -1926,6 +1942,9 @@ function ADDirectorManager:finishOrderOrRepeat(order, note)
     local settings = self:getFarmSettings(order.farmId)
     order.cyclesCompleted = (order.cyclesCompleted or 0) + 1
     self:recordWorkerMetric(order.farmId, order.workerName, 0, 0, order.areaHa or 0, 1)
+    order.deliverFromSilo = false
+    order.deliverForceSellNow = false
+    order.storedForSaleLiters = 0
 
     if order.autoRepeat and order.cycleType == ADConstants.CYCLE.FULL_CYCLE then
         if settings.cropRotation then
@@ -1934,6 +1953,7 @@ function ADDirectorManager:finishOrderOrRepeat(order, note)
         order.harvestLiters = 0
         order.realHarvestMeasured = false
         order.fertPasses = 0
+        order.lastFertGrowthState = nil
         order.weedDone = false
         order.limeDone = false
         order.retryCount = 0

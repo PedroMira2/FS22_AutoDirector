@@ -112,7 +112,7 @@ function ADHusbandryService.runFarmCareTick(farmId, freightPct)
                 if okT and okC and cap ~= nil and cap > 0 and (cur / cap) < ADConstants.HUSBANDRY_REFILL_THRESHOLD then
                     local needed = math.max(0, cap - cur)
                     local foodName, foodIdx = pickBestFoodFillType(p)
-                    if foodName ~= nil and foodIdx ~= nil and needed > 50 then
+                    if foodName ~= nil and foodIdx ~= nil and needed > 50 and (p.addFood ~= nil or p.addFillLevelFromTool ~= nil) then
                         local pulled = ADLogisticsService.takeFromFarmStorage(farmId, foodName, needed)
                         local deficit = math.max(0, needed - pulled)
                         local cost = 0
@@ -123,19 +123,32 @@ function ADHusbandryService.runFarmCareTick(farmId, freightPct)
                             end
                             cost = deficit * unitPrice * (1.0 + (freightPct or 0) / 100.0)
                             if ADUtils.getFarmMoney(farmId) < cost then
-                                -- Only feed what we pulled from silo if out of money
                                 deficit = 0
                                 cost = 0
                             else
-                                ADUtils.addMoney(-cost, farmId, "WAGE")
+                                ADUtils.addMoney(-cost, farmId, "OTHER")
                             end
                         end
                         local addAmt = pulled + deficit
-                        if addAmt > 0 and p.addFillLevel ~= nil then
-                            local okAdd = pcall(p.addFillLevel, p, farmId, addAmt, foodIdx, ToolType ~= nil and ToolType.UNDEFINED or 0, nil)
-                            if okAdd then
+                        if addAmt > 0 then
+                            local tt = ToolType ~= nil and ToolType.UNDEFINED or 0
+                            local okAdd, added = false, 0
+                            if p.addFood ~= nil then
+                                okAdd, added = pcall(p.addFood, p, farmId, addAmt, foodIdx, nil, tt, nil)
+                            elseif p.addFillLevelFromTool ~= nil then
+                                okAdd, added = pcall(p.addFillLevelFromTool, p, farmId, addAmt, foodIdx, nil, tt)
+                            end
+                            if okAdd and (added == nil or added > 0) then
                                 actionsDone = actionsDone + 1
                                 totalCost = totalCost + cost
+                            else
+                                -- Refund silo & money if engine rejected the food delivery
+                                if pulled > 0 then
+                                    ADLogisticsService.addToFarmStorage(farmId, foodName, pulled)
+                                end
+                                if cost > 0 then
+                                    ADUtils.addMoney(cost, farmId, "OTHER")
+                                end
                             end
                         end
                     end
@@ -145,20 +158,18 @@ function ADHusbandryService.runFarmCareTick(farmId, freightPct)
             -- 2. Animal pen water care (only if pen does NOT have automaticWaterSupply)
             if p.spec_husbandryWater ~= nil and not p.spec_husbandryWater.automaticWaterSupply and waterIdx ~= nil then
                 local storage = p.spec_husbandryWater.storage or (p.spec_husbandry ~= nil and p.spec_husbandry.storage)
-                if storage ~= nil and storage.getFillLevel ~= nil and storage.getCapacity ~= nil then
+                if storage ~= nil and storage.getFillLevel ~= nil and storage.getCapacity ~= nil and storage.setFillLevel ~= nil then
                     local okL, cur = pcall(storage.getFillLevel, storage, waterIdx)
                     local okC, cap = pcall(storage.getCapacity, storage, waterIdx)
                     if okL and okC and cap ~= nil and cap > 0 and (cur / cap) < ADConstants.HUSBANDRY_REFILL_THRESHOLD then
                         local needed = math.max(0, cap - cur)
                         local cost = needed * ADConstants.DEFAULT_WATER_PRICE_PER_L
                         if ADUtils.getFarmMoney(farmId) >= cost then
-                            ADUtils.addMoney(-cost, farmId, "WAGE")
-                            if storage.setFillLevel ~= nil then
-                                local okSet = pcall(storage.setFillLevel, storage, cur + needed, waterIdx)
-                                if okSet then
-                                    actionsDone = actionsDone + 1
-                                    totalCost = totalCost + cost
-                                end
+                            local okSet = pcall(storage.setFillLevel, storage, cur + needed, waterIdx)
+                            if okSet then
+                                ADUtils.addMoney(-cost, farmId, "OTHER")
+                                actionsDone = actionsDone + 1
+                                totalCost = totalCost + cost
                             end
                         end
                     end
@@ -168,16 +179,16 @@ function ADHusbandryService.runFarmCareTick(farmId, freightPct)
             -- 3. Greenhouses water supply care
             if p.spec_productionPoint ~= nil and p.spec_productionPoint.productionPoint ~= nil and waterIdx ~= nil then
                 local pp = p.spec_productionPoint.productionPoint
-                if pp.inputFillTypeIds ~= nil and pp.inputFillTypeIds[waterIdx] and pp.storage ~= nil then
+                if pp.inputFillTypeIds ~= nil and pp.inputFillTypeIds[waterIdx] and pp.storage ~= nil and pp.storage.setFillLevel ~= nil then
                     local okL, cur = pcall(pp.storage.getFillLevel, pp.storage, waterIdx)
                     local okC, cap = pcall(pp.storage.getCapacity, pp.storage, waterIdx)
                     if okL and okC and cap ~= nil and cap > 0 and (cur / cap) < ADConstants.HUSBANDRY_REFILL_THRESHOLD then
                         local needed = math.max(0, cap - cur)
                         local cost = needed * ADConstants.DEFAULT_WATER_PRICE_PER_L
                         if ADUtils.getFarmMoney(farmId) >= cost then
-                            ADUtils.addMoney(-cost, farmId, "WAGE")
                             local okSet = pcall(pp.storage.setFillLevel, pp.storage, cur + needed, waterIdx)
                             if okSet then
+                                ADUtils.addMoney(-cost, farmId, "OTHER")
                                 actionsDone = actionsDone + 1
                                 totalCost = totalCost + cost
                             end

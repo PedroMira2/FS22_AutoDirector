@@ -1,11 +1,11 @@
 # FS22_AutoDirector (Diretor Autônomo da Fazenda)
 
-Suite completa **multiplayer-first** de automação e comando para **Farming Simulator 22** (`descVersion="80"`, **v1.7.0.0**).
+Suite completa **multiplayer-first** de automação e comando para **Farming Simulator 22** (`descVersion="80"`, **v1.8.0.0**).
 
-## Novidades da v1.7.0.0 (Fileiras Retas por GPS, Workflow Agronômico Completo & NoClip no Veículo)
-- **Fileiras retas de ponta a ponta (sem "minhoca"):** o piloto `ADFieldPilot` agora projeta o veículo continuamente sobre a linha reta exata de cada fileira com *lookahead* GPS de 12,5 m, vai até a borda oposta do campo antes de levantar o implemento, faz curva larga de cabeceira e entra alinhado na próxima fileira.
-- **Workflow agronômico inteligente no Caseiro e Ciclo Completo:** inspeciona o nível real de fertilização (`FieldDensityMap.SPRAY_LEVEL`: 0% / 50% / 100%) e ervas daninhas mesmo em campos que já estão crescendo — fertiliza automaticamente até 100% em vez de ficar parado em `Aguardando Crescimento`, aplica calcário quando necessário e ignora campos de capim (`GRASS`) no Caseiro.
-- **Modo NoClip no Veículo (`Alt Esquerdo + N`):** ao entrar em qualquer veículo, pressione **`Alt Esquerdo + N`** para atravessar paredes, cercas, árvores e obstáculos mantendo contato normal com o terreno; pressione novamente para restaurar 100% das colisões originais (com aviso visual `[ NOCLIP VEÍCULO ATIVO ]` no topo da tela).
+## Novidades da v1.8.0.0 (Auditoria Completa Multi-Agente: Direção Stanley Reta, Plantio Real, 100% Cobertura & Correções P0)
+- **Plantio 100% real (fim do "apenas ligando sem plantar"):** corrigido `setLoweredAll(lowered, nil)` + `Attachable:setLowered(lowered)` para semeadeiras/plantadeiras/cultivadores rebocados, direção correta de desdobramento (`foldMiddleAnimTime`), abaixar antes de ligar, seleção de semente com fallback `setSeedIndex`, e detecção correta de restolho colhido (`cutState`) para preparar o solo antes de plantar.
+- **Direção Stanley criticamente amortecida + Alinhamento no Canto (`APPROACH -> ALIGN -> ROW`):** controle de ângulo de rumo (`-psi`) com ganho suave para colheitadeiras (fim da "minhoca"!), pista reta de alinhamento antes da Borda 1, curvas largas de cabeceira, re-medição da largura real após desdobrar e compensação longitudinal `workZ` para 100% de cobertura de borda a borda.
+- **Correções críticas de workflow e engine:** papel dedicado `"LIME"` (carrega `FillType.LIME`), filtro real de `HERBICIDE` e fertilizante (sem compras fantasmas), 2ª fertilização respeitando troca de estágio (100% real), `WAITING_GROWTH`/`WAITING_PRICE` fora do limite `maxWorkers`, `HusbandryService` usando `p:addFood(...)` oficial do FS22, `WAITING_PRICE` sem duplicar retirada do silo, HUD com `createImageOverlay`, `skipNight` avançando o dia e NoClip com `bitOR` + `entityExists`.
 
 ## Novidades da v1.3.0.0 (20+ Funções Integradas)
 

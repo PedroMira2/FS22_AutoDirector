@@ -196,3 +196,25 @@ function ADAutomationService.fieldNeedsLime(field)
     end
     return false
 end
+
+function ADAutomationService.fieldHasWeeds(field)
+    if field == nil or g_currentMission == nil or g_currentMission.fieldGroundSystem == nil or FieldDensityMap == nil then
+        return false
+    end
+    local weedMapType = FieldDensityMap.WEED
+    if weedMapType == nil or getDensityAtWorldPos == nil or bitAND == nil or bitShiftRight == nil then
+        return false
+    end
+    local cx, cz = ADFieldJobService.getFieldCenter(field)
+    local fgs = g_currentMission.fieldGroundSystem
+    local okD, mapId, firstCh, numCh = pcall(fgs.getDensityMapData, fgs, weedMapType)
+    if not okD or mapId == nil or firstCh == nil or numCh == nil then
+        return false
+    end
+    local okB, bits = pcall(getDensityAtWorldPos, mapId, cx, 0, cz)
+    if okB and bits ~= nil then
+        local val = bitAND(bitShiftRight(bits, firstCh), (2 ^ numCh) - 1)
+        return val > 0
+    end
+    return false
+end

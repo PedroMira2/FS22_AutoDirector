@@ -168,10 +168,12 @@ function ADAdminService.skipNight()
     end
     local env = g_currentMission.environment
     local ok = pcall(function()
-        if env.consoleCommandSetDayTime ~= nil then
+        if env.setEnvironmentTime ~= nil then
+            local monoDay = (env.currentMonotonicDay or env.currentDay or 1) + 1
+            local curDay = (env.currentDay or 1) + 1
+            env:setEnvironmentTime(monoDay, curDay, 7 * 3600000, env.daysPerPeriod or 1, true)
+        elseif env.consoleCommandSetDayTime ~= nil then
             env:consoleCommandSetDayTime(7.0)
-        elseif env.setEnvironmentTime ~= nil then
-            env:setEnvironmentTime(env.currentMonotonicDay or env.currentDay or 1, (env.currentDay or 1) + 1, 7 * 3600000, env.daysPerPeriod or 1, true)
         end
     end)
     return ok
