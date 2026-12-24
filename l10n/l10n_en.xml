@@ -153,7 +153,7 @@
         <e k="ad_msg_admin_only" v="Only Server Admin / Host can run this command." />
         <e k="ad_msg_field_not_owned" v="This field does not belong to your farm." />
         <e k="ad_msg_no_money" v="Insufficient funds for this operation." />
-        <e k="ad_msg_no_machine" v="No idle compatible machine (enable Contractor or Auto-Rent)." />
+        <e k="ad_msg_no_machine" v="No idle compatible machine on the farm." />
         <e k="ad_msg_no_trailer" v="No idle trailer found (Realistic mode)." />
         <e k="ad_msg_ai_failed" v="Failed to start AI (%s): %s" />
         <e k="ad_msg_ai_stopped" v="AI stopped early (%s). Check the machine and field." />

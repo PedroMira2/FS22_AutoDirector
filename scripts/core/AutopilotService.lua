@@ -121,13 +121,14 @@ function ADAutopilotService.pickPlantableCrop(crops, offsetIdx)
 end
 
 -- Purchase & spawn a single store item at the map shop spawn area.
-function ADAutopilotService.buyStoreItem(storeItem, farmId, spawnOffsetIndex)
+function ADAutopilotService.buyStoreItem(storeItem, farmId, spawnOffsetIndex, availableBudget)
     if g_server == nil or storeItem == nil or VehicleLoadingUtil == nil or VehicleLoadingUtil.loadVehicle == nil then
-        return false, "api_unavailable"
+        return false, "api_unavailable", 0
     end
     local price = storeItem.price or 0
-    if ADUtils.getFarmMoney(farmId) < price then
-        return false, "no_money"
+    local budget = availableBudget ~= nil and availableBudget or ADUtils.getFarmMoney(farmId)
+    if budget < price then
+        return false, "no_money", 0
     end
 
     local sx, sz = ADFleetService.getShopPosition()
@@ -161,8 +162,8 @@ function ADAutopilotService.buyStoreItem(storeItem, farmId, spawnOffsetIndex)
             farmId,
             nil,
             nil,
-            function(_, loadingState)
-                local okLoad = (VehicleLoadingUtil.VEHICLE_LOAD_OK == nil or loadingState == VehicleLoadingUtil.VEHICLE_LOAD_OK)
+            function(_, vehicle, loadingState)
+                local okLoad = (vehicle ~= nil) and (VehicleLoadingUtil.VEHICLE_LOAD_OK == nil or loadingState == VehicleLoadingUtil.VEHICLE_LOAD_OK)
                 if okLoad then
                     local mt = (MoneyType ~= nil and (MoneyType.NEW_VEHICLES_COST or MoneyType.SHOP_PROPERTY_BUY or MoneyType.OTHER)) or nil
                     pcall(function()
@@ -178,9 +179,9 @@ function ADAutopilotService.buyStoreItem(storeItem, farmId, spawnOffsetIndex)
     end)
 
     if ok then
-        return true, tostring(storeItem.name or "Vehicle")
+        return true, tostring(storeItem.name or "Vehicle"), price
     end
-    return false, "spawn_failed"
+    return false, "spawn_failed", 0
 end
 
 -- Buy missing essential machines (tractor, cultivator, sower, spreader, combine, cutter, trailer)
@@ -223,10 +224,11 @@ function ADAutopilotService.buildCompleteFarm(manager, farmId, actorName)
         end
     end
 
-    -- 2. Buy missing essential fleet items (including cutter/header for combines!)
+    -- 2. Buy missing essential fleet items (including cutter/header for combines!) within farm cash budget
     local fleet = ADFieldJobService.getFleetSummary(farmId, {})
     local hasTractor = ADAutopilotService.hasAnyTractor(farmId)
     local hasCutter = ADAutopilotService.hasAnyCutter(farmId)
+    local remainingCash = ADUtils.getFarmMoney(farmId)
     local spawnIdx = 0
 
     for _, spec in ipairs(ROLE_STORE_CATEGORIES) do
@@ -242,8 +244,9 @@ function ADAutopilotService.buildCompleteFarm(manager, farmId, actorName)
         if needsItem then
             local storeItem = ADAutopilotService.findCheapestStoreItem(spec.categories)
             if storeItem ~= nil then
-                local ok = ADAutopilotService.buyStoreItem(storeItem, farmId, spawnIdx)
+                local ok, _, spent = ADAutopilotService.buyStoreItem(storeItem, farmId, spawnIdx, remainingCash)
                 if ok then
+                    remainingCash = math.max(0, remainingCash - (spent or 0))
                     summary.boughtMachines = summary.boughtMachines + 1
                     spawnIdx = spawnIdx + 1
                     if spec.role == "TRACTOR" then hasTractor = true end

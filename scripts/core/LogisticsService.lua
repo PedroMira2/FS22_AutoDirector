@@ -258,9 +258,15 @@ function ADLogisticsService.findFarmUnloadingStation(farmId, fillTypeName)
         return nil
     end
 
-    local function stationAccepts(station)
+    local function stationAccepts(station, requireAI)
         if station == nil then
             return false
+        end
+        if requireAI and station.getIsFillTypeAISupported ~= nil then
+            local okAI, aiOk = pcall(station.getIsFillTypeAISupported, station, fillTypeIdx)
+            if okAI then
+                return aiOk == true
+            end
         end
         if station.getIsFillTypeSupported ~= nil then
             local ok, sup = pcall(station.getIsFillTypeSupported, station, fillTypeIdx)
@@ -273,29 +279,45 @@ function ADLogisticsService.findFarmUnloadingStation(farmId, fillTypeName)
         return false
     end
 
+    local fallbackStation = nil
+
     local placeables = (g_currentMission.placeableSystem ~= nil and g_currentMission.placeableSystem.placeables)
         or g_currentMission.placeables
     if placeables ~= nil then
         for _, placeable in pairs(placeables) do
             if placeable ~= nil and placeable.getOwnerFarmId ~= nil and placeable:getOwnerFarmId() == farmId then
                 local station = placeable.spec_silo ~= nil and placeable.spec_silo.unloadingStation or nil
-                if stationAccepts(station) then
+                if stationAccepts(station, true) then
                     return station
+                elseif fallbackStation == nil and stationAccepts(station, false) then
+                    fallbackStation = station
                 end
             end
         end
     end
 
-    if g_currentMission.storageSystem ~= nil and g_currentMission.storageSystem.unloadingStations ~= nil then
-        for _, station in pairs(g_currentMission.storageSystem.unloadingStations) do
+    local storageStations = nil
+    if g_currentMission.storageSystem ~= nil then
+        if g_currentMission.storageSystem.getUnloadingStations ~= nil then
+            local okS, list = pcall(g_currentMission.storageSystem.getUnloadingStations, g_currentMission.storageSystem)
+            if okS and list ~= nil then
+                storageStations = list
+            end
+        end
+        storageStations = storageStations or g_currentMission.storageSystem.unloadingStations
+    end
+    if storageStations ~= nil then
+        for _, station in pairs(storageStations) do
             if station ~= nil and station.getOwnerFarmId ~= nil and station:getOwnerFarmId() == farmId then
-                if stationAccepts(station) then
+                if stationAccepts(station, true) then
                     return station
+                elseif fallbackStation == nil and stationAccepts(station, false) then
+                    fallbackStation = station
                 end
             end
         end
     end
-    return nil
+    return fallbackStation
 end
 
 -- Find the SellingStation offering the highest effective price for fillTypeName.
@@ -306,7 +328,8 @@ function ADLogisticsService.findBestSellingStation(fillTypeName)
         return nil
     end
 
-    local best = nil
+    local bestAI = nil
+    local bestAny = nil
     local placeables = nil
     if g_currentMission ~= nil and g_currentMission.placeableSystem ~= nil then
         placeables = g_currentMission.placeableSystem.placeables
@@ -326,16 +349,25 @@ function ADLogisticsService.findBestSellingStation(fillTypeName)
                 if okAllow and allowed then
                     local okPrice, price = pcall(station.getEffectiveFillTypePrice, station, fillTypeIdx)
                     if okPrice and price ~= nil and price > 0 then
-                        if best == nil or price > best.pricePerLiter then
-                            local name = station.getName ~= nil and station:getName()
-                                or (placeable.getName ~= nil and placeable:getName())
-                                or "Market"
-                            best = {
-                                station = station,
-                                name = tostring(name),
-                                pricePerLiter = price,
-                                fillTypeIndex = fillTypeIdx,
-                            }
+                        local name = station.getName ~= nil and station:getName()
+                            or (placeable.getName ~= nil and placeable:getName())
+                            or "Market"
+                        local entry = {
+                            station = station,
+                            name = tostring(name),
+                            pricePerLiter = price,
+                            fillTypeIndex = fillTypeIdx,
+                        }
+                        if bestAny == nil or price > bestAny.pricePerLiter then
+                            bestAny = entry
+                        end
+                        local aiOk = true
+                        if station.getIsFillTypeAISupported ~= nil then
+                            local okAI, resAI = pcall(station.getIsFillTypeAISupported, station, fillTypeIdx)
+                            aiOk = (okAI and resAI == true)
+                        end
+                        if aiOk and (bestAI == nil or price > bestAI.pricePerLiter) then
+                            bestAI = entry
                         end
                     end
                 end
@@ -343,6 +375,7 @@ function ADLogisticsService.findBestSellingStation(fillTypeName)
         end
     end
 
+    local best = bestAI or bestAny
     if best == nil then
         local ft = g_fillTypeManager ~= nil and g_fillTypeManager:getFillTypeByIndex(fillTypeIdx) or nil
         local basePrice = (ft ~= nil and ft.pricePerLiter) or 0.55

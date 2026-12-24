@@ -172,7 +172,7 @@ function ADAutomationService.collectAndSettleFieldBales(farmId, sellStrategy, fr
     return totalLiters, totalRevenue
 end
 
--- #14 Check if field needs lime safely (returns boolean).
+-- #14 Check if field needs lime safely using official FS22 FieldGroundSystem density map.
 function ADAutomationService.fieldNeedsLime(field)
     if field == nil or g_currentMission == nil or g_currentMission.missionInfo == nil then
         return false
@@ -181,10 +181,17 @@ function ADAutomationService.fieldNeedsLime(field)
         return false
     end
     local wx, wz = ADFieldJobService.getFieldCenter(field)
-    if FSDensityMapUtil ~= nil and FSDensityMapUtil.getFieldGroundValueAtWorldPos ~= nil then
-        local ok, limeVal = pcall(FSDensityMapUtil.getFieldGroundValueAtWorldPos, wx, wz, "limeLevel")
-        if ok and limeVal ~= nil and limeVal == 0 then
-            return true
+    if g_currentMission.fieldGroundSystem ~= nil and FieldDensityMap ~= nil and FieldDensityMap.LIME_LEVEL ~= nil
+        and getDensityAtWorldPos ~= nil and bitAND ~= nil and bitShiftRight ~= nil
+    then
+        local fgs = g_currentMission.fieldGroundSystem
+        local okD, mapId, firstCh, numCh = pcall(fgs.getDensityMapData, fgs, FieldDensityMap.LIME_LEVEL)
+        if okD and mapId ~= nil and firstCh ~= nil and numCh ~= nil then
+            local okB, bits = pcall(getDensityAtWorldPos, mapId, wx, 0, wz)
+            if okB and bits ~= nil then
+                local limeVal = bitAND(bitShiftRight(bits, firstCh), (2 ^ numCh) - 1)
+                return limeVal == 0
+            end
         end
     end
     return false
