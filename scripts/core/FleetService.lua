@@ -219,20 +219,32 @@ end
 ADFleetService.noclipState = {}
 
 local function getNoClipKeepMask()
-    local keep = 0
     if CollisionFlag ~= nil then
-        keep = (CollisionFlag.TERRAIN or 256)
-            + (CollisionFlag.TERRAIN_DELTA or 512)
-            + (CollisionFlag.TRIGGER_VEHICLE or 0)
-            + (CollisionFlag.FILLABLE or 0)
-    else
-        keep = 256 + 512 -- TERRAIN + TERRAIN_DELTA
+        local t1 = CollisionFlag.TERRAIN or 256
+        local t2 = CollisionFlag.TERRAIN_DELTA or 512
+        local tv = CollisionFlag.TRIGGER_VEHICLE or 0
+        local tf = CollisionFlag.FILLABLE or 0
+        if bitOR ~= nil then
+            return bitOR(bitOR(t1, t2), bitOR(tv, tf))
+        end
+        return t1 + t2 + tv + tf
     end
-    return keep
+    return 256 + 512 -- TERRAIN + TERRAIN_DELTA
+end
+
+local function isValidNode(node)
+    if node == nil or node == 0 then
+        return false
+    end
+    if entityExists ~= nil then
+        local ok, ex = pcall(entityExists, node)
+        return ok and ex == true
+    end
+    return true
 end
 
 local function applyNoClipRecursive(node, savedMasks, keepMask)
-    if node == nil or node == 0 then
+    if not isValidNode(node) then
         return
     end
     if getCollisionMask ~= nil and setCollisionMask ~= nil then
@@ -254,7 +266,7 @@ local function applyNoClipRecursive(node, savedMasks, keepMask)
         if okN and num ~= nil and num > 0 then
             for i = 0, num - 1 do
                 local okC, child = pcall(getChildAt, node, i)
-                if okC and child ~= nil and child ~= 0 then
+                if okC and isValidNode(child) then
                     applyNoClipRecursive(child, savedMasks, keepMask)
                 end
             end
@@ -301,7 +313,7 @@ function ADFleetService.setVehicleNoClip(vehicle, enabled)
         local entry = ADFleetService.noclipState[vid]
         if entry ~= nil and entry.savedMasks ~= nil and setCollisionMask ~= nil then
             for node, origMask in pairs(entry.savedMasks) do
-                if node ~= nil and node ~= 0 then
+                if isValidNode(node) then
                     pcall(setCollisionMask, node, origMask)
                 end
             end
@@ -335,7 +347,7 @@ function ADFleetService.clearAllNoClip()
     for vid, entry in pairs(ADFleetService.noclipState) do
         if entry ~= nil and entry.savedMasks ~= nil and setCollisionMask ~= nil then
             for node, origMask in pairs(entry.savedMasks) do
-                if node ~= nil and node ~= 0 then
+                if isValidNode(node) then
                     pcall(setCollisionMask, node, origMask)
                 end
             end

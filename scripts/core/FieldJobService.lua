@@ -510,22 +510,34 @@ function ADFieldJobService.inspectField(field)
         if FSDensityMapUtil ~= nil and FSDensityMapUtil.getFruitTypeIndexAtWorldPos ~= nil then
             local ok, fruitIdx, gState = pcall(FSDensityMapUtil.getFruitTypeIndexAtWorldPos, pt[1], pt[2])
             if ok and fruitIdx ~= nil and gState ~= nil and FruitType ~= nil and fruitIdx ~= FruitType.UNKNOWN and gState > 0 then
-                info.sampleCount = info.sampleCount + 1
-                counts[fruitIdx] = (counts[fruitIdx] or 0) + 1
-                if gState > (maxGStateByFruit[fruitIdx] or 0) then
-                    maxGStateByFruit[fruitIdx] = gState
-                end
                 local desc = g_fruitTypeManager ~= nil and g_fruitTypeManager:getFruitTypeByIndex(fruitIdx) or nil
+                local isStubbleOrWithered = false
                 if desc ~= nil then
-                    local minH = desc.minHarvestingGrowthState or 99
-                    local maxH = desc.maxHarvestingGrowthState or 99
-                    if gState >= minH and gState <= maxH then
-                        readyByFruit[fruitIdx] = (readyByFruit[fruitIdx] or 0) + 1
+                    if desc.cutState ~= nil and gState == desc.cutState then
+                        isStubbleOrWithered = true
+                    elseif desc.witheredState ~= nil and gState == desc.witheredState then
+                        isStubbleOrWithered = true
+                    elseif desc.maxHarvestingGrowthState ~= nil and gState > desc.maxHarvestingGrowthState then
+                        isStubbleOrWithered = true
                     end
                 end
-                if counts[fruitIdx] > bestCount then
-                    bestCount = counts[fruitIdx]
-                    bestFruitKey = fruitIdx
+                if not isStubbleOrWithered then
+                    info.sampleCount = info.sampleCount + 1
+                    counts[fruitIdx] = (counts[fruitIdx] or 0) + 1
+                    if gState > (maxGStateByFruit[fruitIdx] or 0) then
+                        maxGStateByFruit[fruitIdx] = gState
+                    end
+                    if desc ~= nil then
+                        local minH = desc.minHarvestingGrowthState or 99
+                        local maxH = desc.maxHarvestingGrowthState or 99
+                        if gState >= minH and gState <= maxH then
+                            readyByFruit[fruitIdx] = (readyByFruit[fruitIdx] or 0) + 1
+                        end
+                    end
+                    if counts[fruitIdx] > bestCount then
+                        bestCount = counts[fruitIdx]
+                        bestFruitKey = fruitIdx
+                    end
                 end
             end
         end
@@ -796,6 +808,30 @@ local function trailerSupportsFill(obj, targetFillIdx)
     return false
 end
 
+local function objectAllowsAnyFillType(obj, fillNames)
+    if obj == nil or obj.getFillUnits == nil or obj.getFillUnitAllowsFillType == nil then
+        return false
+    end
+    local okU, units = pcall(obj.getFillUnits, obj)
+    if not okU or units == nil or #units == 0 then
+        return true -- minimal mock without fillUnits
+    end
+    for _, name in ipairs(fillNames) do
+        local ftIdx = ADUtils.getFillTypeIndexByName(name)
+        if ftIdx ~= nil then
+            for unitIdx, _ in ipairs(units) do
+                local okA, allowed = pcall(obj.getFillUnitAllowsFillType, obj, unitIdx, ftIdx)
+                if okA and allowed then
+                    return true
+                end
+            end
+        end
+    end
+    return false
+end
+
+local FERT_FILL_NAMES = { "FERTILIZER", "LIQUIDFERTILIZER", "LIQUIDMANURE", "DIGESTATE", "MANURE" }
+
 local function objectMatchesImplementRole(obj, role, cropName)
     local targetFruitIdx, targetFillIdx = getTargetFruitAndFill(cropName)
     if role == "SOIL_PREP" then
@@ -803,9 +839,16 @@ local function objectMatchesImplementRole(obj, role, cropName)
     elseif role == "PLANT" then
         return hasSpec(obj, "sowingMachine") and ADFieldJobService.sowerSupportsFruit(obj, targetFruitIdx)
     elseif role == "FERTILIZE" then
-        return hasSpec(obj, "sprayer") or hasSpec(obj, "manureBarrel")
+        if hasSpec(obj, "sowingMachine") then
+            return false
+        end
+        return (hasSpec(obj, "sprayer") or hasSpec(obj, "manureBarrel"))
+            and objectAllowsAnyFillType(obj, FERT_FILL_NAMES)
+    elseif role == "LIME" then
+        return hasSpec(obj, "sprayer") and objectAllowsAnyFillType(obj, { "LIME" })
     elseif role == "WEED" then
-        return hasSpec(obj, "weeder") or hasSpec(obj, "sprayer")
+        return hasSpec(obj, "weeder")
+            or (hasSpec(obj, "sprayer") and not hasSpec(obj, "sowingMachine") and objectAllowsAnyFillType(obj, { "HERBICIDE" }))
     elseif role == "HARVEST" then
         return hasSpec(obj, "cutter") and ADFieldJobService.cutterSupportsFruit(obj, targetFruitIdx)
     elseif role == "TRAILER" then
@@ -822,6 +865,7 @@ local function vehicleMatchesRole(vehicle, role, cropName, requireHeaderForCombi
     local hasCultivator = false
     local hasSower = false
     local hasSprayer = false
+    local hasLime = false
     local hasWeeder = false
     local hasCombine = false
     local hasHeader = false
@@ -844,10 +888,17 @@ local function vehicleMatchesRole(vehicle, role, cropName, requireHeaderForCombi
                 supportsCrop = true
             end
         end
-        if hasSpec(obj, "sprayer") or hasSpec(obj, "manureBarrel") then
-            hasSprayer = true
+        if (hasSpec(obj, "sprayer") or hasSpec(obj, "manureBarrel")) and not hasSpec(obj, "sowingMachine") then
+            if objectAllowsAnyFillType(obj, FERT_FILL_NAMES) then
+                hasSprayer = true
+            end
         end
-        if hasSpec(obj, "weeder") or hasSpec(obj, "sprayer") then
+        if hasSpec(obj, "sprayer") and objectAllowsAnyFillType(obj, { "LIME" }) then
+            hasLime = true
+        end
+        if hasSpec(obj, "weeder")
+            or (hasSpec(obj, "sprayer") and not hasSpec(obj, "sowingMachine") and objectAllowsAnyFillType(obj, { "HERBICIDE" }))
+        then
             hasWeeder = true
         end
         if hasSpec(obj, "combine") then
@@ -870,6 +921,8 @@ local function vehicleMatchesRole(vehicle, role, cropName, requireHeaderForCombi
         return hasSower and (supportsCrop or targetFruitIdx == nil)
     elseif role == "FERTILIZE" then
         return hasSprayer
+    elseif role == "LIME" then
+        return hasLime
     elseif role == "WEED" then
         return hasWeeder
     elseif role == "HARVEST" then
@@ -1208,6 +1261,7 @@ function ADFieldJobService.getFleetSummary(farmId, busyVehicleIds)
 end
 
 -- Find a fillable implement on a vehicle accepting ANY of the given fillTypeNames.
+-- Prioritizes dedicated sower/sprayer fillUnits (excluding grain trailers for field supplies).
 -- Returns: implObject, unitIndex, matchedFillTypeName, fillTypeIndex, currentLevel, capacity
 function ADFieldJobService.findFillableImplementAny(vehicle, fillTypeNames)
     if vehicle == nil or fillTypeNames == nil then
@@ -1215,20 +1269,43 @@ function ADFieldJobService.findFillableImplementAny(vehicle, fillTypeNames)
     end
     local all = {}
     collectAttachments(vehicle, all, {})
-    for _, fillTypeName in ipairs(fillTypeNames) do
-        local fillTypeIdx = ADUtils.getFillTypeIndexByName(fillTypeName)
-        if fillTypeIdx ~= nil then
-            for _, obj in ipairs(all) do
-                if obj.getFillUnits ~= nil and obj.getFillUnitAllowsFillType ~= nil and obj.addFillUnitFillLevel ~= nil then
-                    local units = obj:getFillUnits()
-                    if units ~= nil then
-                        for unitIndex, _ in ipairs(units) do
-                            local ok, allowed = pcall(obj.getFillUnitAllowsFillType, obj, unitIndex, fillTypeIdx)
-                            if ok and allowed then
-                                local cap = obj:getFillUnitCapacity(unitIndex) or 0
-                                if cap > 0 then
-                                    local cur = obj:getFillUnitFillLevel(unitIndex) or 0
-                                    return obj, unitIndex, fillTypeName, fillTypeIdx, cur, cap
+
+    local FIELD_SUPPLY_TYPES = {
+        SEEDS = true, FERTILIZER = true, LIQUIDFERTILIZER = true,
+        HERBICIDE = true, LIME = true, LIQUIDMANURE = true, DIGESTATE = true, MANURE = true,
+    }
+
+    local function tryPick(requireSpec, requireFree)
+        for _, fillTypeName in ipairs(fillTypeNames) do
+            local upperName = string.upper(fillTypeName or "")
+            local isFieldSupply = (FIELD_SUPPLY_TYPES[upperName] == true)
+            local fillTypeIdx = ADUtils.getFillTypeIndexByName(fillTypeName)
+            if fillTypeIdx ~= nil then
+                for _, obj in ipairs(all) do
+                    local isExcludedTrailer = isFieldSupply and hasSpec(obj, "trailer") and not hasSpec(obj, "sowingMachine") and not hasSpec(obj, "sprayer")
+                    local specOk = true
+                    if requireSpec then
+                        if upperName == "SEEDS" then
+                            specOk = hasSpec(obj, "sowingMachine")
+                        elseif isFieldSupply then
+                            specOk = hasSpec(obj, "sprayer") or hasSpec(obj, "manureBarrel")
+                        else
+                            specOk = hasSpec(obj, "trailer")
+                        end
+                    end
+                    if specOk and not isExcludedTrailer and obj.getFillUnits ~= nil and obj.getFillUnitAllowsFillType ~= nil and obj.addFillUnitFillLevel ~= nil then
+                        local units = obj:getFillUnits()
+                        if units ~= nil then
+                            for unitIndex, _ in ipairs(units) do
+                                local ok, allowed = pcall(obj.getFillUnitAllowsFillType, obj, unitIndex, fillTypeIdx)
+                                if ok and allowed then
+                                    local cap = obj:getFillUnitCapacity(unitIndex) or 0
+                                    if cap > 0 then
+                                        local cur = obj:getFillUnitFillLevel(unitIndex) or 0
+                                        if not requireFree or (cap - cur) > 1 then
+                                            return obj, unitIndex, fillTypeName, fillTypeIdx, cur, cap
+                                        end
+                                    end
                                 end
                             end
                         end
@@ -1236,8 +1313,20 @@ function ADFieldJobService.findFillableImplementAny(vehicle, fillTypeNames)
                 end
             end
         end
+        return nil, nil, nil, nil, 0, 0
     end
-    return nil, nil, nil, nil, 0, 0
+
+    -- Pass 1: dedicated sower/sprayer unit with free space
+    local a, b, c, d, e, f = tryPick(true, true)
+    if a ~= nil then return a, b, c, d, e, f end
+    -- Pass 2: dedicated sower/sprayer unit (even if full, so caller knows tank is already full!)
+    a, b, c, d, e, f = tryPick(true, false)
+    if a ~= nil then return a, b, c, d, e, f end
+    -- Pass 3: any non-trailer attachment with free space (e.g. front seed/fert tank)
+    a, b, c, d, e, f = tryPick(false, true)
+    if a ~= nil then return a, b, c, d, e, f end
+    -- Pass 4: any non-trailer attachment
+    return tryPick(false, false)
 end
 
 function ADFieldJobService.findFillableImplement(vehicle, fillTypeName)

@@ -129,14 +129,15 @@ function ADLogisticsService.acquireAndLoadSupply(farmId, fillTypeCandidates, tar
     if vehicle ~= nil then
         impl, unitIndex, matchedName, matchedIdx, curLevel, cap =
             ADFieldJobService.findFillableImplementAny(vehicle, candidates)
-        if impl ~= nil and unitIndex ~= nil and cap > 0 then
-            chosenName = matchedName
-            local freeSpace = math.max(0, cap - curLevel)
-            -- Only buy/pull up to what fits in the tank (preventing phantom overflow waste!)
-            actualNeeded = math.min(targetLiters, freeSpace)
-            if actualNeeded <= 1 then
-                return true, 0, 0, 0, nil, chosenName
-            end
+        if impl == nil or unitIndex == nil or cap <= 0 then
+            return false, 0, 0, 0, "no_compatible_tank", chosenName
+        end
+        chosenName = matchedName
+        local freeSpace = math.max(0, cap - curLevel)
+        -- Only buy/pull up to what fits in the tank (preventing phantom overflow waste!)
+        actualNeeded = math.min(targetLiters, freeSpace)
+        if actualNeeded <= 1 then
+            return true, 0, 0, 0, nil, chosenName
         end
     end
 
@@ -166,8 +167,8 @@ function ADLogisticsService.acquireAndLoadSupply(farmId, fillTypeCandidates, tar
     end
 
     if impl ~= nil and unitIndex ~= nil and matchedIdx ~= nil and (pulled + bought) > 0 then
-        pcall(function()
-            impl:addFillUnitFillLevel(
+        local okAdd, added = pcall(function()
+            return impl:addFillUnitFillLevel(
                 farmId,
                 unitIndex,
                 pulled + bought,
@@ -176,6 +177,10 @@ function ADLogisticsService.acquireAndLoadSupply(farmId, fillTypeCandidates, tar
                 nil
             )
         end)
+        if not okAdd then
+            ADUtils.warn("acquireAndLoadSupply failed to load %s into %s: %s",
+                tostring(chosenName), ADFieldJobService.getVehicleDisplayName(impl), tostring(added))
+        end
     end
 
     return true, pulled, bought, totalCost, nil, chosenName

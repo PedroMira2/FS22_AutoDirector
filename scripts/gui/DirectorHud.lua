@@ -3,7 +3,24 @@
 -- Compact floating status HUD with mini progress bars + latest priority alert.
 -- =============================================================================
 
-ADDirectorHud = {}
+ADDirectorHud = {
+    bgOverlay = nil,
+}
+
+local function drawBox(x, y, w, h, r, g, b, a)
+    if ADDirectorHud.bgOverlay == nil and createImageOverlay ~= nil then
+        local ok, ov = pcall(createImageOverlay, "dataS/menu/blank.png")
+        if ok and ov ~= nil and ov ~= 0 then
+            ADDirectorHud.bgOverlay = ov
+        end
+    end
+    if ADDirectorHud.bgOverlay ~= nil and setOverlayColor ~= nil and renderOverlay ~= nil then
+        setOverlayColor(ADDirectorHud.bgOverlay, r, g, b, a)
+        renderOverlay(ADDirectorHud.bgOverlay, x, y, w, h)
+    elseif drawFilledRect ~= nil then
+        drawFilledRect(x, y, w, h, r, g, b, a)
+    end
+end
 
 function ADDirectorHud.draw(manager)
     if manager == nil then
@@ -18,10 +35,8 @@ function ADDirectorHud.draw(manager)
     if controlledVeh ~= nil and ADFleetService ~= nil and ADFleetService.isVehicleNoClip(controlledVeh) then
         local bw, bh = 0.30, 0.026
         local bx, by = 0.5 - bw * 0.5, 0.945
-        if drawFilledRect ~= nil then
-            drawFilledRect(bx, by, bw, bh, 0.06, 0.14, 0.20, 0.85)
-            drawFilledRect(bx, by, bw, 0.0025, 0.25, 0.88, 0.95, 0.95)
-        end
+        drawBox(bx, by, bw, bh, 0.06, 0.14, 0.20, 0.85)
+        drawBox(bx, by, bw, 0.0025, 0.25, 0.88, 0.95, 0.95)
         setTextAlignment(RenderText.ALIGN_CENTER)
         setTextBold(true)
         setTextColor(0.35, 0.95, 1.0, 1.0)
@@ -53,10 +68,8 @@ function ADDirectorHud.draw(manager)
     local x = 0.985 - boxW
     local y = 0.72 - boxH
 
-    if drawFilledRect ~= nil then
-        drawFilledRect(x, y, boxW, boxH, 0.04, 0.08, 0.05, 0.78)
-        drawFilledRect(x, y + boxH - 0.003, boxW, 0.003, 0.82, 0.65, 0.20, 0.95)
-    end
+    drawBox(x, y, boxW, boxH, 0.04, 0.08, 0.05, 0.78)
+    drawBox(x, y + boxH - 0.003, boxW, 0.003, 0.82, 0.65, 0.20, 0.95)
 
     setTextAlignment(RenderText.ALIGN_LEFT)
     setTextBold(true)
@@ -100,17 +113,15 @@ function ADDirectorHud.draw(manager)
         setTextColor(0.68, 0.82, 0.62, 0.95)
         renderText(x + pad + 0.004, rowTop - 0.011, 0.0098, stateText)
 
-        if drawFilledRect ~= nil then
-            local barY = rowTop - 0.016
-            drawFilledRect(x + pad, barY, barW, 0.0035, 0.16, 0.24, 0.17, 0.9)
-            local r, g, b = 0.46, 0.78, 0.32
-            if o.state == ADConstants.STATE.ERROR then
-                r, g, b = 0.88, 0.30, 0.24
-            elseif o.state == ADConstants.STATE.PAUSED then
-                r, g, b = 0.85, 0.72, 0.24
-            end
-            drawFilledRect(x + pad, barY, barW * pct, 0.0035, r, g, b, 0.95)
+        local barY = rowTop - 0.016
+        drawBox(x + pad, barY, barW, 0.0035, 0.16, 0.24, 0.17, 0.9)
+        local r, g, b = 0.46, 0.78, 0.32
+        if o.state == ADConstants.STATE.ERROR then
+            r, g, b = 0.88, 0.30, 0.24
+        elseif o.state == ADConstants.STATE.PAUSED then
+            r, g, b = 0.85, 0.72, 0.24
         end
+        drawBox(x + pad, barY, barW * pct, 0.0035, r, g, b, 0.95)
     end
 
     if hasMore then
