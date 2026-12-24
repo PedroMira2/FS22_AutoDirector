@@ -1,11 +1,11 @@
 # FS22_AutoDirector (Diretor Autônomo da Fazenda)
 
-Suite completa **multiplayer-first** de automação e comando para **Farming Simulator 22** (`descVersion="80"`, **v1.6.1.0**).
+Suite completa **multiplayer-first** de automação e comando para **Farming Simulator 22** (`descVersion="80"`, **v1.7.0.0**).
 
-## Novidades da v1.6.1.0 (Piloto `ADFieldPilot` v2: Reconhecimento Real de Campo, Direção Pure-Pursuit & Ativação Real de Implementos)
-- **Ativação real de colheitadeiras, plantadeiras, cultivadores e pulverizadores:** o piloto dispara os eventos oficiais do FS22 (`onAIImplementStart`, `aiImplementStartLine`, `STATE_CHANGE_AI_START_LINE`), **aguarda os implementos terminarem de desdobrar (`Foldable:getIsUnfolded()`)** antes de ligar/abaixar, e revalida continuamente durante toda a fileira para garantir que estão realmente colhendo, plantando ou preparando o solo.
-- **Reconhecimento real da geometria do campo:** lê **todos** os paralelogramos de `fieldDimensions`, alinha no eixo principal do campo e recorta cada fileira exatamente nas bordas reais via `FSDensityMapUtil.getIsFieldAtWorldPos` (funciona em campos retangulares, inclinados ou irregulares).
-- **Direção Pure-Pursuit estável (sem rodar em círculos):** pontos densos a cada 4 m, curvas em U arredondadas de 4 pontos nas cabeceiras, avanço automático ao ultrapassar waypoint, e proteção contra inversão de curvatura em `AIVehicleUtil.driveToPoint`.
+## Novidades da v1.7.0.0 (Fileiras Retas por GPS, Workflow Agronômico Completo & NoClip no Veículo)
+- **Fileiras retas de ponta a ponta (sem "minhoca"):** o piloto `ADFieldPilot` agora projeta o veículo continuamente sobre a linha reta exata de cada fileira com *lookahead* GPS de 12,5 m, vai até a borda oposta do campo antes de levantar o implemento, faz curva larga de cabeceira e entra alinhado na próxima fileira.
+- **Workflow agronômico inteligente no Caseiro e Ciclo Completo:** inspeciona o nível real de fertilização (`FieldDensityMap.SPRAY_LEVEL`: 0% / 50% / 100%) e ervas daninhas mesmo em campos que já estão crescendo — fertiliza automaticamente até 100% em vez de ficar parado em `Aguardando Crescimento`, aplica calcário quando necessário e ignora campos de capim (`GRASS`) no Caseiro.
+- **Modo NoClip no Veículo (`Alt Esquerdo + N`):** ao entrar em qualquer veículo, pressione **`Alt Esquerdo + N`** para atravessar paredes, cercas, árvores e obstáculos mantendo contato normal com o terreno; pressione novamente para restaurar 100% das colisões originais (com aviso visual `[ NOCLIP VEÍCULO ATIVO ]` no topo da tela).
 
 ## Novidades da v1.3.0.0 (20+ Funções Integradas)
 

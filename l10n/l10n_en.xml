@@ -170,5 +170,9 @@
         <e k="ad_hud_header" v="Auto Director" />
         <e k="ad_hud_more" v="+%d active order(s)" />
         <e k="ad_hud_profit" v="Profit" />
+        <e k="input_AUTODIRECTOR_TOGGLE_NOCLIP" v="Auto Director: Toggle Vehicle NoClip" />
+        <e k="ad_msg_noclip_on" v="NoClip ENABLED on %s (pass through walls/obstacles — Alt+N to disable)" />
+        <e k="ad_msg_noclip_off" v="NoClip DISABLED on %s (normal collision restored)" />
+        <e k="ad_hud_noclip_active" v="[ VEHICLE NOCLIP ACTIVE — Alt+N to disable ]" />
     </elements>
 </l10n>

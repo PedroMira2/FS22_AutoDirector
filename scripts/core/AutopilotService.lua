@@ -325,18 +325,33 @@ function ADAutopilotService.runCaretakerTick(manager, farmId)
     local fields = ADFieldJobService.getFarmFields(farmId)
     local crops = ADUtils.getAvailableCrops()
 
+    local nonCombineCrops = {
+        GRASS = true,
+        MEADOW = true,
+        POPLAR = true,
+        OILSEEDRADISH = true,
+        GRAPE = true,
+        OLIVE = true,
+    }
+
     local assigned = 0
     for i, f in ipairs(fields) do
         if not manager:hasActiveOrderOnField(farmId, f.fieldId) then
             local cropName = nil
+            local skipField = false
             if f.status ~= nil and f.status.hasCrop and f.status.cropName ~= nil then
                 cropName = string.upper(f.status.cropName)
+                if nonCombineCrops[cropName] then
+                    skipField = true
+                end
             else
                 cropName = ADAutopilotService.pickPlantableCrop(crops, i)
             end
-            local order = manager:createOrder(farmId, f.fieldId, cropName, ADConstants.CYCLE.FULL_CYCLE, sellMode, "AUTO", true, "Caseiro")
-            if order ~= nil then
-                assigned = assigned + 1
+            if not skipField then
+                local order = manager:createOrder(farmId, f.fieldId, cropName, ADConstants.CYCLE.FULL_CYCLE, sellMode, "AUTO", true, "Caseiro")
+                if order ~= nil then
+                    assigned = assigned + 1
+                end
             end
         end
     end

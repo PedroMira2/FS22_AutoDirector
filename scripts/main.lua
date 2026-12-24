@@ -51,6 +51,9 @@ function AutoDirector:deleteMap()
     if ADFieldPilot ~= nil then
         ADFieldPilot.clearAll()
     end
+    if ADFleetService ~= nil and ADFleetService.clearAllNoClip ~= nil then
+        ADFleetService.clearAllNoClip()
+    end
     self.manager:unsubscribeAIEvents()
     self.manager:reset()
 end
@@ -78,6 +81,18 @@ function AutoDirector:onActionToggleHud(actionName, inputValue)
     self.manager.localHudVisible = not self.manager.localHudVisible
 end
 
+function AutoDirector:onActionToggleNoClip(actionName, inputValue)
+    if g_currentMission == nil or g_currentMission.controlledVehicle == nil or ADFleetService == nil then
+        return
+    end
+    local nowOn, vehName = ADFleetService.toggleVehicleNoClip(g_currentMission.controlledVehicle)
+    local msg = ADUtils.formatText(nowOn and "ad_msg_noclip_on" or "ad_msg_noclip_off", vehName)
+    if g_currentMission.showBlinkingWarning ~= nil then
+        pcall(g_currentMission.showBlinkingWarning, g_currentMission, msg, 3000)
+    end
+    self.manager:addAlert(msg, nowOn and 3 or 1)
+end
+
 -- Register global input bindings cleanly across mission, ONFOOT, and VEHICLE contexts
 local function registerActionEventsHook()
     if g_inputBinding == nil or InputAction == nil then
@@ -99,6 +114,15 @@ local function registerActionEventsHook()
         if eventId ~= nil then
             g_inputBinding:setActionEventTextPriority(eventId, GS_PRIO_LOW)
             g_inputBinding:setActionEventTextVisibility(eventId, false)
+        end
+    end
+    if InputAction.AUTODIRECTOR_TOGGLE_NOCLIP ~= nil then
+        local _, eventId = g_inputBinding:registerActionEvent(
+            InputAction.AUTODIRECTOR_TOGGLE_NOCLIP, AutoDirector, AutoDirector.onActionToggleNoClip, false, true, false, true
+        )
+        if eventId ~= nil then
+            g_inputBinding:setActionEventTextPriority(eventId, GS_PRIO_NORMAL)
+            g_inputBinding:setActionEventTextVisibility(eventId, true)
         end
     end
 end

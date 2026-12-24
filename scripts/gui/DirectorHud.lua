@@ -6,10 +6,32 @@
 ADDirectorHud = {}
 
 function ADDirectorHud.draw(manager)
-    if manager == nil or not manager.localHudVisible then
+    if manager == nil then
         return
     end
     if g_currentMission == nil or (g_gui ~= nil and g_gui:getIsGuiVisible()) then
+        return
+    end
+
+    -- Prominent top-center badge whenever Vehicle NoClip is active on the current vehicle
+    local controlledVeh = g_currentMission.controlledVehicle
+    if controlledVeh ~= nil and ADFleetService ~= nil and ADFleetService.isVehicleNoClip(controlledVeh) then
+        local bw, bh = 0.30, 0.026
+        local bx, by = 0.5 - bw * 0.5, 0.945
+        if drawFilledRect ~= nil then
+            drawFilledRect(bx, by, bw, bh, 0.06, 0.14, 0.20, 0.85)
+            drawFilledRect(bx, by, bw, 0.0025, 0.25, 0.88, 0.95, 0.95)
+        end
+        setTextAlignment(RenderText.ALIGN_CENTER)
+        setTextBold(true)
+        setTextColor(0.35, 0.95, 1.0, 1.0)
+        renderText(0.5, by + 0.007, 0.0125, ADUtils.getText("ad_hud_noclip_active"))
+        setTextAlignment(RenderText.ALIGN_LEFT)
+        setTextBold(false)
+        setTextColor(1, 1, 1, 1)
+    end
+
+    if not manager.localHudVisible then
         return
     end
 

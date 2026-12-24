@@ -487,6 +487,24 @@ function ADFieldJobService.inspectField(field)
     local maxGStateByFruit = {}
     local workedSamples = 0
     local groundSamples = 0
+    local spraySum = 0
+    local spraySamples = 0
+
+    local function sampleSprayLevel(px, pz)
+        if g_currentMission ~= nil and g_currentMission.fieldGroundSystem ~= nil and FieldDensityMap ~= nil
+            and FieldDensityMap.SPRAY_LEVEL ~= nil and getDensityAtWorldPos ~= nil and bitAND ~= nil and bitShiftRight ~= nil
+        then
+            local fgs = g_currentMission.fieldGroundSystem
+            local okD, mapId, firstCh, numCh = pcall(fgs.getDensityMapData, fgs, FieldDensityMap.SPRAY_LEVEL)
+            if okD and mapId ~= nil and firstCh ~= nil and numCh ~= nil then
+                local okB, bits = pcall(getDensityAtWorldPos, mapId, px, 0, pz)
+                if okB and bits ~= nil then
+                    return bitAND(bitShiftRight(bits, firstCh), (2 ^ numCh) - 1)
+                end
+            end
+        end
+        return nil
+    end
 
     for _, pt in ipairs(points) do
         if FSDensityMapUtil ~= nil and FSDensityMapUtil.getFruitTypeIndexAtWorldPos ~= nil then
@@ -518,6 +536,16 @@ function ADFieldJobService.inspectField(field)
                 workedSamples = workedSamples + 1
             end
         end
+        local sVal = sampleSprayLevel(pt[1], pt[2])
+        if sVal ~= nil then
+            spraySum = spraySum + sVal
+            spraySamples = spraySamples + 1
+        end
+    end
+
+    if spraySamples > 0 then
+        info.sprayLevel = math.floor((spraySum / spraySamples) + 0.5)
+        info.needsFertilizer = (info.sprayLevel < 2)
     end
 
     if bestFruitKey ~= nil then
