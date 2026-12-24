@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8" standalone="no" ?>
 <modDesc descVersion="80">
     <author>AutoDirector Team</author>
-    <version>1.5.1.0</version>
+    <version>1.6.0.0</version>
 
     <title>
         <en>Auto Director - Autonomous Farm Employees</en>
@@ -54,6 +54,7 @@ Atalhos: Alt Esquerdo + D (painel) | Alt Esquerdo + H (HUD).]]></br>
         <sourceFile filename="scripts/core/Constants.lua" />
         <sourceFile filename="scripts/core/Utils.lua" />
         <sourceFile filename="scripts/core/FieldJobService.lua" />
+        <sourceFile filename="scripts/core/FieldPilotService.lua" />
         <sourceFile filename="scripts/core/LogisticsService.lua" />
         <sourceFile filename="scripts/core/MaintenanceService.lua" />
         <sourceFile filename="scripts/core/HusbandryService.lua" />

@@ -48,12 +48,18 @@ function AutoDirector:loadMap(name)
 end
 
 function AutoDirector:deleteMap()
+    if ADFieldPilot ~= nil then
+        ADFieldPilot.clearAll()
+    end
     self.manager:unsubscribeAIEvents()
     self.manager:reset()
 end
 
 function AutoDirector:update(dt)
     if g_currentMission ~= nil and g_currentMission.isMissionStarted then
+        if g_server ~= nil and ADFieldPilot ~= nil then
+            ADFieldPilot.update(dt)
+        end
         self.manager:update(dt)
     end
 end

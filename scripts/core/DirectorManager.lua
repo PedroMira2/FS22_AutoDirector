@@ -614,6 +614,7 @@ function ADDirectorManager:releaseVehicle(order)
     order.activeVehicleId = 0
     order.activeVehicleName = "-"
     order.usingRealJob = false
+    order.usingCustomPilot = false
     order.usingRealDeliver = false
     order.attachingPhase = false
     order.pendingImplementId = 0
@@ -735,7 +736,12 @@ function ADDirectorManager:beginFieldStage(order, settings, role, durationFactor
         else
             local ix, _, iz = ADFieldJobService.getEntityWorldPos(impl)
             if ix ~= nil and iz ~= nil then
-                local goJob, goErr = ADFieldJobService.startGoToJob(vehicle, ix, iz, 0, order.farmId)
+                local goJob, goErr = nil, nil
+                if ADFieldPilot ~= nil then
+                    goJob, goErr = ADFieldPilot.startGoTo(order.id, vehicle, ix, iz, math.max(5, attachRadius - 2), 20)
+                else
+                    goJob, goErr = ADFieldJobService.startGoToJob(vehicle, ix, iz, 0, order.farmId)
+                end
                 if goJob ~= nil then
                     order.activeVehicleId = vehicle.id or 0
                     order.activeVehicleName = match.displayName
@@ -746,12 +752,13 @@ function ADDirectorManager:beginFieldStage(order, settings, role, durationFactor
                     order.pendingImplementId = impl.id or 0
                     order.pendingRole = role
                     order.usingRealJob = false
+                    order.usingCustomPilot = (ADFieldPilot ~= nil)
                     order.stageTimerMs = 0
                     order.lastNote = ADUtils.formatText("ad_msg_going_to_impl", ADFieldJobService.getVehicleDisplayName(impl))
                     self.dirty = true
                     return true
                 else
-                    ADUtils.warn("Order #%d AIJobGoTo to implement failed: %s", order.id, tostring(goErr))
+                    ADUtils.warn("Order #%d pilot GoTo implement failed: %s", order.id, tostring(goErr))
                 end
             end
         end
@@ -769,17 +776,24 @@ function ADDirectorManager:beginFieldStage(order, settings, role, durationFactor
 
         self:maintainActiveVehicle(order, vehicle, settings)
 
-        -- Set tracking fields BEFORE startJob so any synchronous AI_JOB_STOPPED event matches cleanly
+        -- Set tracking fields BEFORE starting the pilot
         order.activeVehicleId = vehicle.id or 0
         order.activeVehicleName = ADFieldJobService.getVehicleDisplayName(vehicle)
         order.usingRealJob = true
+        order.usingCustomPilot = (ADFieldPilot ~= nil)
         order.attachingPhase = false
         order.pendingImplementId = 0
         order.pendingRole = nil
         order.lastAIStopClass = nil
         order.lastAIStopText = nil
 
-        local job, err = ADFieldJobService.startFieldWorkJob(vehicle, field, order.farmId, order.cropName, role, order.retryCount or 0)
+        local job, err = nil, nil
+        if ADFieldPilot ~= nil then
+            job, err = ADFieldPilot.startFieldWork(order.id, vehicle, field, role, order.cropName, order.farmId)
+        else
+            job, err = ADFieldJobService.startFieldWorkJob(vehicle, field, order.farmId, order.cropName, role, order.retryCount or 0)
+        end
+
         if job ~= nil then
             order.activeJobRef = job
             order.stageTimerMs = 0
@@ -788,7 +802,7 @@ function ADDirectorManager:beginFieldStage(order, settings, role, durationFactor
             return true
         else
             self:releaseVehicle(order)
-            ADUtils.warn("Order #%d real AIJobFieldWork (%s) failed: %s", order.id, role, tostring(err))
+            ADUtils.warn("Order #%d ADFieldPilot (%s) failed: %s", order.id, role, tostring(err))
             -- In REALISTIC mode, NEVER silently fall back to an invisible background timer!
             if settings.logisticsMode == ADConstants.MODE.REALISTIC
                 or (settings.logisticsMode ~= ADConstants.MODE.MANAGER and not settings.allowContractor and not settings.autoRent)
@@ -903,7 +917,12 @@ function ADDirectorManager:startReturnHome(order, vehicle, finishNote)
         return false
     end
 
-    local job = ADFieldJobService.startGoToJob(vehicle, hx, hz, 0, order.farmId)
+    local job = nil
+    if ADFieldPilot ~= nil then
+        job = ADFieldPilot.startGoTo(order.id, vehicle, hx, hz, 20, 22)
+    else
+        job = ADFieldJobService.startGoToJob(vehicle, hx, hz, 0, order.farmId)
+    end
     if job == nil then
         self:releaseVehicle(order)
         self:finishOrderOrRepeat(order, finishNote)
@@ -913,6 +932,7 @@ function ADDirectorManager:startReturnHome(order, vehicle, finishNote)
     order.activeVehicleId = vehicle.id or 0
     order.activeVehicleName = ADFieldJobService.getVehicleDisplayName(vehicle)
     order.usingRealJob = false
+    order.usingCustomPilot = (ADFieldPilot ~= nil)
     order.usingRealDeliver = false
     order.attachingPhase = false
     order.pendingImplementId = 0
@@ -972,7 +992,7 @@ function ADDirectorManager:tryStartRealDelivery(order, settings, preselectedVehi
 
     local trailerVeh = match.vehicle
 
-    -- Pair & hitch an unattached farm trailer realistically (smooth auto-attach <= 15m, or drive NPC over via AIJobGoTo)
+    -- Pair & hitch an unattached farm trailer realistically (smooth auto-attach <= 15m, or drive NPC over via ADFieldPilot)
     local attachRadius = ADConstants.AUTO_ATTACH_RADIUS_M or 15
     if match.needsAttach and match.implement ~= nil then
         local impl = match.implement
@@ -987,7 +1007,12 @@ function ADDirectorManager:tryStartRealDelivery(order, settings, preselectedVehi
         else
             local ix, _, iz = ADFieldJobService.getEntityWorldPos(impl)
             if ix ~= nil and iz ~= nil then
-                local goJob, goErr = ADFieldJobService.startGoToJob(trailerVeh, ix, iz, 0, order.farmId)
+                local goJob, goErr = nil, nil
+                if ADFieldPilot ~= nil then
+                    goJob, goErr = ADFieldPilot.startGoTo(order.id, trailerVeh, ix, iz, math.max(5, attachRadius - 2), 22)
+                else
+                    goJob, goErr = ADFieldJobService.startGoToJob(trailerVeh, ix, iz, 0, order.farmId)
+                end
                 if goJob ~= nil then
                     order.activeVehicleId = trailerVeh.id or 0
                     order.activeVehicleName = match.displayName
@@ -998,6 +1023,7 @@ function ADDirectorManager:tryStartRealDelivery(order, settings, preselectedVehi
                     order.pendingImplementId = impl.id or 0
                     order.pendingRole = "TRAILER"
                     order.usingRealJob = false
+                    order.usingCustomPilot = (ADFieldPilot ~= nil)
                     order.usingRealDeliver = false
                     order.stageTimerMs = 0
                     order.lastNote = ADUtils.formatText("ad_msg_going_to_impl", ADFieldJobService.getVehicleDisplayName(impl))
@@ -1090,7 +1116,8 @@ function ADDirectorManager:processOrder(order, dtMs)
     if st == ADConstants.STATE.RETURNING_HOME then
         order.stageTimerMs = order.stageTimerMs + dtMs
         local vehicle = order.activeVehicleId > 0 and ADFieldJobService.getVehicleById(order.activeVehicleId) or nil
-        local isAI = vehicle ~= nil and vehicle.getIsAIActive ~= nil and vehicle:getIsAIActive() or false
+        local pilotActive = (ADFieldPilot ~= nil and order.activeVehicleId > 0 and ADFieldPilot.isVehicleActive(order.activeVehicleId))
+        local isAI = pilotActive or (vehicle ~= nil and vehicle.getIsAIActive ~= nil and vehicle:getIsAIActive()) or false
         local arrived = false
         if vehicle ~= nil and ADFleetService ~= nil then
             local hx, hz = ADFleetService.getFarmHomePosition(order.farmId)
@@ -1100,6 +1127,8 @@ function ADDirectorManager:processOrder(order, dtMs)
         if vehicle == nil or arrived or not isAI or order.stageTimerMs >= 120000 then
             if isAI and vehicle ~= nil then
                 ADFieldJobService.stopVehicleAI(vehicle)
+            elseif ADFieldPilot ~= nil and order.activeVehicleId > 0 then
+                ADFieldPilot.stopVehicle(order.activeVehicleId)
             end
             local note = order.returnFinishNote or "OK"
             order.returnFinishNote = nil
@@ -1109,7 +1138,7 @@ function ADDirectorManager:processOrder(order, dtMs)
         return
     end
 
-    -- Monitor active AIJobGoTo trip to fetch & auto-attach an unattached implement/trailer
+    -- Monitor active GoTo trip to fetch & auto-attach an unattached implement/trailer
     if order.attachingPhase and order.activeVehicleId > 0 then
         self:chargeStageWage(order, dtMs, settings)
         order.stageTimerMs = order.stageTimerMs + dtMs
@@ -1133,15 +1162,29 @@ function ADDirectorManager:processOrder(order, dtMs)
         local vx, _, vz = ADFieldJobService.getEntityWorldPos(vehicle)
         local ix, _, iz = ADFieldJobService.getEntityWorldPos(impl)
         local dist = ADFieldJobService.getDistance2D(vx, vz, ix, iz)
-        local isAI = vehicle.getIsAIActive ~= nil and vehicle:getIsAIActive() or false
+        local pilotJob = (ADFieldPilot ~= nil) and ADFieldPilot.getJob(order.activeVehicleId) or nil
+        local pilotActive = (pilotJob ~= nil and pilotJob.status == ADFieldPilot.STATUS.RUNNING)
+        local isAI = pilotActive or (vehicle.getIsAIActive ~= nil and vehicle:getIsAIActive()) or false
         local attachRadius = ADConstants.AUTO_ATTACH_RADIUS_M or 15
         if dist <= attachRadius or not isAI then
             if isAI then
                 ADFieldJobService.stopVehicleAI(vehicle)
+            elseif pilotJob ~= nil and ADFieldPilot ~= nil then
+                ADFieldPilot.stopVehicle(order.activeVehicleId)
             end
-            -- Never teleport an implement across the map if AIJobGoTo failed far away
+            if pilotJob ~= nil and pilotJob.status == ADFieldPilot.STATUS.STOPPED_BY_USER then
+                self:releaseVehicle(order)
+                order.prevState = st
+                order.state = ADConstants.STATE.PAUSED
+                order.needsDispatch = true
+                order.lastNote = "Pausado (jogador)"
+                self.dirty = true
+                return
+            end
+            -- Never teleport an implement across the map if GoTo failed far away
             if dist > (attachRadius + 6) then
-                local stopDetail = (order.lastAIStopText ~= nil and order.lastAIStopText ~= "" and order.lastAIStopText)
+                local stopDetail = (pilotJob ~= nil and pilotJob.reason ~= nil and pilotJob.reason ~= "" and pilotJob.reason)
+                    or (order.lastAIStopText ~= nil and order.lastAIStopText ~= "" and order.lastAIStopText)
                     or (order.lastAIStopClass ~= nil and order.lastAIStopClass ~= "" and order.lastAIStopClass)
                     or string.format("unreachable_implement_%dm", math.floor(dist))
                 self:releaseVehicle(order)
@@ -1246,7 +1289,11 @@ function ADDirectorManager:processOrder(order, dtMs)
                 if order.sellStrategy == ADConstants.SELL.SELL_BEST_MONTH then
                     if finishVeh ~= nil and ADFleetService ~= nil then
                         local hx, hz = ADFleetService.getFarmHomePosition(order.farmId)
-                        ADFleetService.sendVehicleGoTo(finishVeh, order.farmId, hx, hz, 0)
+                        if ADFieldPilot ~= nil then
+                            ADFieldPilot.startGoTo(0, finishVeh, hx, hz, 20, 22)
+                        else
+                            ADFleetService.sendVehicleGoTo(finishVeh, order.farmId, hx, hz, 0)
+                        end
                     end
                     self:setOrderState(order, ADConstants.STATE.WAITING_PRICE, 92, order.deliverStationName)
                 else
@@ -1299,6 +1346,63 @@ function ADDirectorManager:processOrder(order, dtMs)
             order.fertilizerCost = (order.fertilizerCost or 0) + (cost or 0)
         elseif vehicle ~= nil and st == ADConstants.STATE.HARVESTING then
             self:unloadCombineIfNeeded(order, vehicle, false)
+        end
+
+        -- Mod-owned ADFieldPilot monitoring branch
+        local pilotJob = (ADFieldPilot ~= nil) and ADFieldPilot.getJob(order.activeVehicleId) or nil
+        if order.usingCustomPilot or pilotJob ~= nil then
+            if pilotJob ~= nil and pilotJob.status == ADFieldPilot.STATUS.RUNNING then
+                local p = ADUtils.clamp(pilotJob.progress or 0, 0, 1)
+                local pMin, pMax = 8, 20
+                if st == ADConstants.STATE.LIMING then pMin, pMax = 6, 14
+                elseif st == ADConstants.STATE.PREPARE_SOIL then pMin, pMax = 8, 20
+                elseif st == ADConstants.STATE.PLANTING then pMin, pMax = 25, 42
+                elseif st == ADConstants.STATE.FERTILIZING then pMin, pMax = 46, 58
+                elseif st == ADConstants.STATE.WEEDING then pMin, pMax = 60, 66
+                elseif st == ADConstants.STATE.HARVESTING then pMin, pMax = 72, 86
+                end
+                local mapped = math.floor(pMin + p * (pMax - pMin) + 0.5)
+                if mapped ~= order.progress then
+                    order.progress = mapped
+                    self.dirty = true
+                end
+                return
+            end
+
+            local finishedVeh = vehicle
+            local pilotStatus = pilotJob ~= nil and pilotJob.status or ADFieldPilot.STATUS.VEHICLE_MISSING
+            local pilotReason = pilotJob ~= nil and pilotJob.reason or "pilot_stopped"
+
+            if st == ADConstants.STATE.HARVESTING and finishedVeh ~= nil then
+                self:unloadCombineIfNeeded(order, finishedVeh, true)
+            end
+            if ADFieldPilot ~= nil and order.activeVehicleId > 0 then
+                ADFieldPilot.stopVehicle(order.activeVehicleId)
+            end
+
+            if pilotStatus == ADFieldPilot.STATUS.STOPPED_BY_USER then
+                self:releaseVehicle(order)
+                order.prevState = st
+                order.state = ADConstants.STATE.PAUSED
+                order.needsDispatch = true
+                order.lastNote = "Pausado (jogador)"
+                self.dirty = true
+                return
+            elseif pilotStatus == ADFieldPilot.STATUS.FINISHED then
+                self:releaseVehicle(order)
+                if st == ADConstants.STATE.HARVESTING and finishedVeh ~= nil and settings.logisticsMode == ADConstants.MODE.REALISTIC and ADFleetService ~= nil then
+                    local hx, hz = ADFleetService.getFarmHomePosition(order.farmId)
+                    ADFieldPilot.startGoTo(0, finishedVeh, hx, hz, 20, 18)
+                end
+                self:advanceAfterStage(order, settings)
+                return
+            else
+                self:releaseVehicle(order)
+                local msg = ADUtils.formatText("ad_msg_ai_failed", ADConstants.getStateName(st), tostring(pilotReason))
+                self:addAlert(string.format("#%d: %s", order.id, msg), 2)
+                self:setOrderState(order, ADConstants.STATE.ERROR, order.progress, msg)
+                return
+            end
         end
 
         local isAI = vehicle ~= nil and vehicle.getIsAIActive ~= nil and vehicle:getIsAIActive() or false
