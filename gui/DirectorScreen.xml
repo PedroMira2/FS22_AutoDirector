@@ -201,6 +201,7 @@
                 <GuiElement type="button" profile="adSecondaryButton" position="360px -114px" size="140px 40px" text="18 km/h (Eco)" onClick="onClickSpeed18" />
                 <GuiElement type="button" profile="adSecondaryButton" position="512px -114px" size="140px 40px" text="32 km/h" onClick="onClickSpeed32" />
                 <GuiElement type="button" profile="adSecondaryButton" position="664px -114px" size="140px 40px" text="50 km/h" onClick="onClickSpeed50" />
+                <GuiElement type="button" profile="adSecondaryButton" position="820px -114px" size="256px 40px" text="$l10n_ad_btn_route_toggle_3d" onClick="onClickToggleRoutes3D" />
                 <GuiElement type="text" id="txtFleetFeedback" profile="adInfoText" position="18px -172px" size="1060px 28px" text="" />
             </GuiElement>
         </GuiElement>

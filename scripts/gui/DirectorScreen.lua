@@ -253,7 +253,11 @@ function ADDirectorScreen:refreshNewOrderTab()
                 else
                     desc = "Vazio / Pronto para preparo"
                 end
-                self.txtFieldStatus:setText(ADUtils.getText("ad_label_field_info") .. " " .. desc)
+                local routeSuffix = ""
+                if ADRouteSystem ~= nil then
+                    routeSuffix = " | Rota 3D: " .. ADRouteSystem.describeRoute(farmId, selectedField.fieldId)
+                end
+                self.txtFieldStatus:setText(ADUtils.getText("ad_label_field_info") .. " " .. desc .. routeSuffix)
             end
         else
             self.valField:setText("-")
@@ -752,6 +756,14 @@ function ADDirectorScreen:onClickParkIdle() ADFleetEvent.send(ADUtils.getLocalFa
 function ADDirectorScreen:onClickSpeed18() ADFleetEvent.send(ADUtils.getLocalFarmId(), ADConstants.FLEET_ACTION.SET_SPEED, 0, 18); self.txtFleetFeedback:setText("Velocidade: 18 km/h") end
 function ADDirectorScreen:onClickSpeed32() ADFleetEvent.send(ADUtils.getLocalFarmId(), ADConstants.FLEET_ACTION.SET_SPEED, 0, 32); self.txtFleetFeedback:setText("Velocidade: 32 km/h") end
 function ADDirectorScreen:onClickSpeed50() ADFleetEvent.send(ADUtils.getLocalFarmId(), ADConstants.FLEET_ACTION.SET_SPEED, 0, 50); self.txtFleetFeedback:setText("Velocidade: 50 km/h") end
+function ADDirectorScreen:onClickToggleRoutes3D()
+    if ADRouteSystem ~= nil then
+        local _, label = ADRouteSystem.cycleVisMode()
+        if self.txtFleetFeedback ~= nil then
+            self.txtFleetFeedback:setText("Linhas 3D: " .. tostring(label))
+        end
+    end
+end
 
 -- Finance tab
 function ADDirectorScreen:onClickLoanBorrow() ADAdminEvent.send(ADUtils.getLocalFarmId(), ADConstants.ADMIN_ACTION.LOAN_BORROW, 100000) end

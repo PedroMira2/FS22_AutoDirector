@@ -819,7 +819,25 @@ function ADFieldPilot.startFieldWork(orderId, vehicle, field, role, cropName, fa
     end
 
     local workWidth, workZ = ADFieldPilot.detectWorkingMetrics(vehicle)
-    local waypoints = ADFieldPilot.generateFieldWaypoints(field, vehicle, workWidth, workZ)
+    local usingSavedRoute = false
+    local customParkPt = nil
+    local waypoints = nil
+
+    if ADRouteSystem ~= nil and ADRouteSystem.getRoute ~= nil then
+        local saved = ADRouteSystem.getRoute(farmId or 1, field.fieldId or 0)
+        if saved ~= nil then
+            waypoints = ADRouteSystem.buildPilotWaypoints(saved)
+            if waypoints ~= nil and #waypoints > 0 then
+                usingSavedRoute = true
+                customParkPt = saved.parkPt
+                workWidth = saved.workingWidth or workWidth
+            end
+        end
+    end
+
+    if waypoints == nil or #waypoints == 0 then
+        waypoints = ADFieldPilot.generateFieldWaypoints(field, vehicle, workWidth, workZ)
+    end
     if #waypoints == 0 then
         return nil, "no_field_waypoints"
     end
@@ -839,6 +857,8 @@ function ADFieldPilot.startFieldWork(orderId, vehicle, field, role, cropName, fa
         wpIndex = 1,
         workingWidth = workWidth,
         workZ = workZ,
+        usingSavedRoute = usingSavedRoute,
+        customParkPt = customParkPt,
         stopRadius = 4.5,
         maxSpeedKmh = 12.0,
         phase = "APPROACH",
@@ -852,9 +872,9 @@ function ADFieldPilot.startFieldWork(orderId, vehicle, field, role, cropName, fa
         reason = "",
     }
     ADFieldPilot.jobs[vid] = job
-    ADUtils.log("ADFieldPilot FIELDWORK started: order=#%d (%s) veh=%s field=%d width=%.1fm workZ=%.1fm wps=%d",
+    ADUtils.log("ADFieldPilot FIELDWORK started: order=#%d (%s) veh=%s field=%d savedRoute=%s width=%.1fm workZ=%.1fm wps=%d",
         job.orderId, tostring(role), ADFieldJobService.getVehicleDisplayName(vehicle),
-        job.fieldId, workWidth, workZ, #waypoints)
+        job.fieldId, tostring(usingSavedRoute), workWidth, workZ, #waypoints)
     return job, nil
 end
 
@@ -1015,18 +1035,20 @@ function ADFieldPilot.update(dt)
                             safeCall(vehicle, "brake", 1)
                             local unfolded = areAllImplementsUnfolded(vehicle)
                             if (unfolded and job.phaseTimerMs >= 1200) or job.phaseTimerMs >= 14000 then
-                                -- Re-measure TRUE unfolded working width & regenerate rows if it changed!
-                                local newW, newZ = ADFieldPilot.detectWorkingMetrics(vehicle)
-                                if math.abs(newW - (job.workingWidth or 4.5)) > 0.5 then
-                                    local field = ADFieldJobService.getFieldById(job.fieldId)
-                                    if field ~= nil then
-                                        local regen = ADFieldPilot.generateFieldWaypoints(field, vehicle, newW, newZ)
-                                        if #regen > 0 then
-                                            job.workingWidth = newW
-                                            job.workZ = newZ
-                                            job.waypoints = regen
-                                            job.wpIndex = 1
-                                            wp = job.waypoints[1]
+                                -- Re-measure TRUE unfolded working width & regenerate rows only if NOT using a custom saved route
+                                if not job.usingSavedRoute then
+                                    local newW, newZ = ADFieldPilot.detectWorkingMetrics(vehicle)
+                                    if math.abs(newW - (job.workingWidth or 4.5)) > 0.5 then
+                                        local field = ADFieldJobService.getFieldById(job.fieldId)
+                                        if field ~= nil then
+                                            local regen = ADFieldPilot.generateFieldWaypoints(field, vehicle, newW, newZ)
+                                            if #regen > 0 then
+                                                job.workingWidth = newW
+                                                job.workZ = newZ
+                                                job.waypoints = regen
+                                                job.wpIndex = 1
+                                                wp = job.waypoints[1]
+                                            end
                                         end
                                     end
                                 end
@@ -1038,7 +1060,7 @@ function ADFieldPilot.update(dt)
                                     job.wpIndex = job.wpIndex + 1
                                     wp = job.waypoints[job.wpIndex]
                                 end
-                                if wp ~= nil and wp.kind == "ROW" then
+                                if wp ~= nil and (wp.kind == "ROW" or (wp.kind == "REC" and wp.isWork)) then
                                     setImplementsLowered(vehicle, true, true)
                                     setImplementsTurnedOn(vehicle, true, false)
                                     job.implementsActive = true
@@ -1056,6 +1078,8 @@ function ADFieldPilot.update(dt)
                             elseif wp.kind == "ALIGN" then
                                 rowAlong = (vx - wp.startX) * wp.dirX + (vz - wp.startZ) * wp.dirZ
                                 reached = (rowAlong >= (wp.len - 0.5)) or (dist <= 2.2)
+                            elseif wp.kind == "REC" then
+                                reached = (dist <= 3.8)
                             else
                                 local reachDist = (job.mode == ADFieldPilot.MODE.GOTO) and (job.stopRadius or 8.0)
                                     or (wp.kind == "APPROACH" and 4.5 or 5.5)
