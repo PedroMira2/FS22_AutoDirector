@@ -1,10 +1,16 @@
 -- =============================================================================
--- FS22_AutoDirector - FieldPilotService.lua (v1.6)
--- Mod-owned realistic NPC Pilot Engine (independent of FS22's fragile native
--- AIJobFieldWork / AITaskDriveTo). Physically places an NPC in the cab, starts
--- the motor, unfolds/lowers/activates implements, drives row-by-row across
--- real fieldDimensions parallelograms, handles turns & stuck recovery, and
--- drives vehicles to implements or back to the farm yard.
+-- FS22_AutoDirector - FieldPilotService.lua (v1.6.1)
+-- Structurally solid, mod-owned realistic NPC Pilot Engine for FS22:
+--   1. Real Field Recognition: scans ALL fieldDimensions parallelograms for the
+--      dominant row axis and clips every row to real FSDensityMapUtil field
+--      boundaries (handles rectangular, angled, L-shaped & irregular fields).
+--   2. Smooth Pure-Pursuit Steering: 4m dense polyline + rounded U-turn arcs +
+--      lookahead interpolation + pass-through advancement + FS22's 360-degree
+--      AIVehicleUtil.driveInDirection (zero circling or sign-flip spinouts).
+--   3. Real Implement Control: raises official onAIImplementStart/StartLine/
+--      EndLine/End events, waits until Foldable:getIsUnfolded() is true before
+--      turning on/lowering, and continuously verifies turned-on & lowered state
+--      so combines, cutters, sowers, cultivators, plows & sprayers actually work.
 -- =============================================================================
 
 ADFieldPilot = {
@@ -91,6 +97,27 @@ local function releaseVehicleNPC(vehicle, helper)
     end
 end
 
+-- Check if all foldable attachments on `vehicle` are unfolded and ready to work.
+local function areAllImplementsUnfolded(vehicle)
+    local all = ADFieldJobService.collectVehicleAttachments(vehicle)
+    for _, obj in ipairs(all) do
+        if hasSpec(obj, "foldable") then
+            if obj.getIsUnfolded ~= nil then
+                local ok, unfolded = pcall(obj.getIsUnfolded, obj)
+                if ok and unfolded == false then
+                    return false
+                end
+            elseif obj.getCanBeTurnedOn ~= nil and hasSpec(obj, "turnOnVehicle") then
+                local ok, canTurn = pcall(obj.getCanBeTurnedOn, obj)
+                if ok and canTurn == false then
+                    return false
+                end
+            end
+        end
+    end
+    return true
+end
+
 -- Fold / unfold all foldable implements on `vehicle`.
 local function setImplementsFolded(vehicle, folded)
     local all = ADFieldJobService.collectVehicleAttachments(vehicle)
@@ -105,7 +132,7 @@ local function setImplementsFolded(vehicle, folded)
     end
 end
 
--- Turn on / off working implements (combine, cutter, sower, sprayer, etc.).
+-- Turn on / off all working implements (combine, cutter, sower, sprayer, etc.).
 local function setImplementsTurnedOn(vehicle, turnedOn)
     local all = ADFieldJobService.collectVehicleAttachments(vehicle)
     for _, obj in ipairs(all) do
@@ -118,16 +145,58 @@ local function setImplementsTurnedOn(vehicle, turnedOn)
                 or hasSpec(obj, "cultivator")
                 or hasSpec(obj, "plow")
             if shouldToggle then
-                pcall(obj.setIsTurnedOn, obj, turnedOn, false)
+                local currentlyOn = false
+                if obj.getIsTurnedOn ~= nil then
+                    local okOn, isOn = pcall(obj.getIsTurnedOn, obj)
+                    if okOn and isOn == true then
+                        currentlyOn = true
+                    end
+                end
+                if turnedOn and not currentlyOn then
+                    local canOn = true
+                    if obj.getCanBeTurnedOn ~= nil then
+                        local okCan, c = pcall(obj.getCanBeTurnedOn, obj)
+                        if okCan and c == false then
+                            canOn = false
+                        end
+                    end
+                    if canOn then
+                        pcall(obj.setIsTurnedOn, obj, true, false)
+                    end
+                elseif not turnedOn and currentlyOn then
+                    pcall(obj.setIsTurnedOn, obj, false, false)
+                end
             end
         end
     end
 end
 
--- Lower / raise all attached implements cleanly.
+-- Lower / raise all attached implements using BOTH official FS22 AI implement line
+-- events (matching Courseplay AIDriveStrategyCourse:lowerImplements) and joint calls.
 local function setImplementsLowered(vehicle, lowered)
     if vehicle == nil then
         return
+    end
+    if vehicle.getAttachedAIImplements ~= nil then
+        local okAI, aiImpls = pcall(vehicle.getAttachedAIImplements, vehicle)
+        if okAI and aiImpls ~= nil then
+            for _, impl in pairs(aiImpls) do
+                if impl.object ~= nil then
+                    if lowered then
+                        safeCall(impl.object, "aiImplementStartLine")
+                    else
+                        safeCall(impl.object, "aiImplementEndLine")
+                    end
+                end
+            end
+        end
+    end
+    if Vehicle ~= nil and vehicle.raiseStateChange ~= nil then
+        if lowered and Vehicle.STATE_CHANGE_AI_START_LINE ~= nil then
+            pcall(vehicle.raiseStateChange, vehicle, Vehicle.STATE_CHANGE_AI_START_LINE)
+        elseif not lowered and Vehicle.STATE_CHANGE_AI_END_LINE ~= nil then
+            pcall(vehicle.raiseStateChange, vehicle, Vehicle.STATE_CHANGE_AI_END_LINE)
+        end
     end
     if vehicle.getAttachedImplements ~= nil and vehicle.setJointMoveDown ~= nil then
         local ok, impls = pcall(vehicle.getAttachedImplements, vehicle)
@@ -142,7 +211,6 @@ local function setImplementsLowered(vehicle, lowered)
                     else
                         safeCall(entry.object, "aiImplementEndLine")
                     end
-                    -- Recurse for chained implements (e.g. front tank + rear sower)
                     if entry.object.getAttachedImplements ~= nil and entry.object.setJointMoveDown ~= nil then
                         setImplementsLowered(entry.object, lowered)
                     end
@@ -158,7 +226,26 @@ local function setImplementsLowered(vehicle, lowered)
     end
 end
 
--- Measure real working width of attached implements from FS22 AI markers (or sensible fallback).
+-- Ensure all working implements stay unfolded, turned on, and lowered during active WORK rows.
+local function ensureImplementsWorking(vehicle)
+    setImplementsTurnedOn(vehicle, true)
+    local needsLower = false
+    local all = ADFieldJobService.collectVehicleAttachments(vehicle)
+    for _, obj in ipairs(all) do
+        if obj ~= vehicle and obj.getIsLowered ~= nil then
+            local okL, isLow = pcall(obj.getIsLowered, obj, true)
+            if okL and isLow == false then
+                needsLower = true
+                break
+            end
+        end
+    end
+    if needsLower then
+        setImplementsLowered(vehicle, true)
+    end
+end
+
+-- Measure real working width of attached implements from FS22 AI markers or workAreas.
 function ADFieldPilot.detectWorkingWidth(vehicle)
     local bestWidth = 0
     local all = ADFieldJobService.collectVehicleAttachments(vehicle)
@@ -176,41 +263,78 @@ function ADFieldPilot.detectWorkingWidth(vehicle)
                 end
             end
         end
+        if obj.spec_workArea ~= nil and obj.spec_workArea.workAreas ~= nil and getWorldTranslation ~= nil then
+            for _, wa in ipairs(obj.spec_workArea.workAreas) do
+                if wa.start ~= nil and wa.width ~= nil then
+                    local okS, sx, _, sz = pcall(getWorldTranslation, wa.start)
+                    local okW, wx, _, wz = pcall(getWorldTranslation, wa.width)
+                    if okS and okW and sx ~= nil and wx ~= nil then
+                        local w = ADFieldJobService.getDistance2D(sx, sz, wx, wz)
+                        if w > bestWidth then
+                            bestWidth = w
+                        end
+                    end
+                end
+            end
+        end
     end
     if bestWidth < 2.2 then
         return 4.5
     end
-    -- Slight 8% overlap so we don't leave unworked strips between passes
+    -- 8% overlap so adjacent passes never leave unworked strips
     return ADUtils.clamp(bestWidth * 0.92, 2.2, 18.0)
 end
 
--- Generate serpentine back-and-forth row waypoints covering `field` using real FS22
--- fieldDimensions parallelograms (or fallback bounding box around field center).
+-- Check if world position (x, z) is on a real FS22 field.
+local function isPointOnField(x, z)
+    if FSDensityMapUtil ~= nil and FSDensityMapUtil.getIsFieldAtWorldPos ~= nil then
+        local ok, res = pcall(FSDensityMapUtil.getIsFieldAtWorldPos, x, z)
+        if ok then
+            return res == true
+        end
+    end
+    return nil -- density API unavailable (e.g. minimal unit test)
+end
+
+-- Generate a unified, field-aligned serpentine course covering the ENTIRE field
+-- with smooth rounded headland U-turns and real density-map boundary clipping.
 function ADFieldPilot.generateFieldWaypoints(field, vehicle, workingWidth)
     local width = ADUtils.clamp(workingWidth or 4.5, 2.2, 18.0)
     local vx, _, vz = ADFieldJobService.getEntityWorldPos(vehicle)
-    local rects = {}
+    local corners = {}
+    local bestArea = 0
+    local domRowX, domRowZ = 1, 0
 
+    -- 1. Scan ALL fieldDimensions parallelograms to collect true corners & dominant axis
     if field ~= nil and field.fieldDimensions ~= nil and getNumOfChildren ~= nil and getChildAt ~= nil and getWorldTranslation ~= nil then
         pcall(function()
             local numDims = getNumOfChildren(field.fieldDimensions) or 0
-            for i = 0, math.min(numDims - 1, 5) do
+            for i = 0, numDims - 1 do
                 local dimWidth = getChildAt(field.fieldDimensions, i)
                 if dimWidth ~= nil and getNumOfChildren(dimWidth) >= 2 then
-                    local x0, _, z0 = getWorldTranslation(getChildAt(dimWidth, 0))
+                    local dimStart = getChildAt(dimWidth, 0)
+                    local dimHeight = getChildAt(dimWidth, 1)
+                    local x0, _, z0 = getWorldTranslation(dimStart)
                     local x1, _, z1 = getWorldTranslation(dimWidth)
-                    local x2, _, z2 = getWorldTranslation(getChildAt(dimWidth, 1))
+                    local x2, _, z2 = getWorldTranslation(dimHeight)
                     if x0 ~= nil and x1 ~= nil and x2 ~= nil then
                         local ux, uz = x1 - x0, z1 - z0
-                        local vx2, vz2 = x2 - x0, z2 - z0
+                        local hx, hz = x2 - x0, z2 - z0
                         local uLen = math.sqrt(ux * ux + uz * uz)
-                        local vLen = math.sqrt(vx2 * vx2 + vz2 * vz2)
-                        if uLen >= 4 and vLen >= 4 then
-                            table.insert(rects, {
-                                x0 = x0, z0 = z0,
-                                ux = ux, uz = uz, uLen = uLen,
-                                vx = vx2, vz = vz2, vLen = vLen,
-                            })
+                        local hLen = math.sqrt(hx * hx + hz * hz)
+                        local area = math.abs(ux * hz - uz * hx)
+                        -- Push all 4 corners of this parallelogram
+                        table.insert(corners, { x = x0, z = z0 })
+                        table.insert(corners, { x = x1, z = z1 })
+                        table.insert(corners, { x = x2, z = z2 })
+                        table.insert(corners, { x = x1 + hx, z = z1 + hz })
+                        if area > bestArea and uLen >= 4 and hLen >= 4 then
+                            bestArea = area
+                            if uLen >= hLen then
+                                domRowX, domRowZ = ux / uLen, uz / uLen
+                            else
+                                domRowX, domRowZ = hx / hLen, hz / hLen
+                            end
                         end
                     end
                 end
@@ -218,85 +342,156 @@ function ADFieldPilot.generateFieldWaypoints(field, vehicle, workingWidth)
         end)
     end
 
-    -- Fallback rectangle around field center when fieldDimensions has no children (e.g. unit tests / custom maps)
-    if #rects == 0 then
+    -- Fallback square around field center if fieldDimensions has no children
+    if #corners < 3 then
         local cx, cz = ADFieldJobService.getFieldCenter(field)
         local side = math.max(24, math.sqrt((field ~= nil and field.fieldArea or 1.0) * 10000))
         local half = side * 0.5
-        table.insert(rects, {
-            x0 = cx - half, z0 = cz - half,
-            ux = side, uz = 0, uLen = side,
-            vx = 0, vz = side, vLen = side,
-        })
+        corners = {
+            { x = cx - half, z = cz - half },
+            { x = cx + half, z = cz - half },
+            { x = cx - half, z = cz + half },
+            { x = cx + half, z = cz + half },
+        }
+        domRowX, domRowZ = 1, 0
     end
 
-    local waypoints = {}
-    for _, r in ipairs(rects) do
-        -- Drive along the LONGER axis (rowAxis), step across the SHORTER axis (stepAxis)
-        local rowX, rowZ, rowLen, stepX, stepZ, stepLen
-        if r.uLen >= r.vLen then
-            rowX, rowZ, rowLen = r.ux, r.uz, r.uLen
-            stepX, stepZ, stepLen = r.vx, r.vz, r.vLen
-        else
-            rowX, rowZ, rowLen = r.vx, r.vz, r.vLen
-            stepX, stepZ, stepLen = r.ux, r.uz, r.uLen
-        end
+    -- Orthonormal field frame: rowDir = (domRowX, domRowZ), stepDir = (-domRowZ, domRowX)
+    local rowDirX, rowDirZ = domRowX, domRowZ
+    local stepDirX, stepDirZ = -domRowZ, domRowX
 
-        local numRows = math.max(1, math.ceil(stepLen / width))
-        -- Choose whether to start from step=0 or step=1 based on which side is closer to the vehicle
-        local startNearEnd = false
-        local reverseFirstRow = false
-        if vx ~= nil and vz ~= nil then
-            local d00 = ADFieldJobService.getDistance2D(vx, vz, r.x0, r.z0)
-            local d10 = ADFieldJobService.getDistance2D(vx, vz, r.x0 + rowX, r.z0 + rowZ)
-            local d01 = ADFieldJobService.getDistance2D(vx, vz, r.x0 + stepX, r.z0 + stepZ)
-            local d11 = ADFieldJobService.getDistance2D(vx, vz, r.x0 + rowX + stepX, r.z0 + rowZ + stepZ)
-            local minNear = math.min(d00, d10)
-            local minFar = math.min(d01, d11)
-            if minFar < minNear then
-                startNearEnd = true
-                reverseFirstRow = (d11 < d01)
+    -- 2. Project all corners into (u, v) = (rowAxis, stepAxis) to get unified field bounds
+    local minU, maxU = math.huge, -math.huge
+    local minV, maxV = math.huge, -math.huge
+    for _, c in ipairs(corners) do
+        local u = c.x * rowDirX + c.z * rowDirZ
+        local v = c.x * stepDirX + c.z * stepDirZ
+        if u < minU then minU = u end
+        if u > maxU then maxU = u end
+        if v < minV then minV = v end
+        if v > maxV then maxV = v end
+    end
+
+    local totalU = maxU - minU
+    local totalV = maxV - minV
+    if totalU < 6 or totalV < 4 then
+        return {}
+    end
+
+    -- Helper to convert field-frame (u, v) back to world (x, z)
+    local function uvToWorld(u, v)
+        return u * rowDirX + v * stepDirX, u * rowDirZ + v * stepDirZ
+    end
+
+    -- 3. Choose starting side & direction closest to the vehicle
+    local startNearMaxV = false
+    local reverseFirstRow = false
+    if vx ~= nil and vz ~= nil then
+        local vehU = vx * rowDirX + vz * rowDirZ
+        local vehV = vx * stepDirX + vz * stepDirZ
+        local midU = (minU + maxU) * 0.5
+        local midV = (minV + maxV) * 0.5
+        startNearMaxV = (vehV > midV)
+        reverseFirstRow = (vehU > midU)
+    end
+
+    -- Check if real FS22 field density map is available
+    local probeX, probeZ = uvToWorld((minU + maxU) * 0.5, (minV + maxV) * 0.5)
+    local hasDensityCheck = (isPointOnField(probeX, probeZ) ~= nil)
+
+    -- 4. Build clipped rows across [minV + halfW .. maxV - halfW]
+    local insetV = math.min(width * 0.45, totalV * 0.25)
+    local spanV = math.max(0.1, (maxV - insetV) - (minV + insetV))
+    local numRows = math.max(1, math.floor(spanV / width + 0.5) + 1)
+    local actualStep = (numRows > 1) and (spanV / (numRows - 1)) or 0
+
+    local rows = {}
+    for rowIdx = 0, numRows - 1 do
+        local v = startNearMaxV and ((maxV - insetV) - rowIdx * actualStep) or ((minV + insetV) + rowIdx * actualStep)
+        local uStart, uEnd = minU + 1.5, maxU - 1.5
+
+        if hasDensityCheck then
+            -- Sample every 2.5m along the row to find the EXACT real field boundaries
+            local firstOn, lastOn = nil, nil
+            local sampleStep = 2.5
+            local u = minU - 2.0
+            while u <= maxU + 2.0 do
+                local wx, wz = uvToWorld(u, v)
+                if isPointOnField(wx, wz) == true then
+                    if firstOn == nil then firstOn = u end
+                    lastOn = u
+                end
+                u = u + sampleStep
+            end
+            if firstOn ~= nil and lastOn ~= nil and (lastOn - firstOn) >= 6.0 then
+                uStart = firstOn + 1.0
+                uEnd = lastOn - 1.0
             else
-                reverseFirstRow = (d10 < d00)
+                -- Outside irregular field shape on this strip: skip if density found valid rows elsewhere,
+                -- or keep fallback only if density returned false everywhere.
+                uStart = nil
             end
         end
 
-        local segLen = 14.0
-        local numSegs = math.max(2, math.ceil(rowLen / segLen))
-        local rowDirX, rowDirZ = rowX / rowLen, rowZ / rowLen
-        local marginFrac = math.min(0.12, 2.0 / rowLen)
+        if uStart ~= nil and uEnd ~= nil and uEnd > uStart + 3.0 then
+            table.insert(rows, { v = v, uStart = uStart, uEnd = uEnd })
+        end
+    end
 
+    -- Fallback if density check returned false everywhere (e.g. unplowed/custom map edge case)
+    if #rows == 0 then
         for rowIdx = 0, numRows - 1 do
-            local fracStep = (rowIdx + 0.5) / numRows
-            if startNearEnd then
-                fracStep = 1.0 - fracStep
-            end
-            local forward = ((rowIdx % 2) == 0)
-            if reverseFirstRow then
-                forward = not forward
-            end
+            local v = startNearMaxV and ((maxV - insetV) - rowIdx * actualStep) or ((minV + insetV) + rowIdx * actualStep)
+            table.insert(rows, { v = v, uStart = minU + 1.5, uEnd = maxU - 1.5 })
+        end
+    end
 
-            local tStart = forward and marginFrac or (1.0 - marginFrac)
-            local tEnd = forward and (1.0 - marginFrac) or marginFrac
+    -- 5. Assemble dense 4m waypoints + smooth 4-point rounded U-turns between rows
+    local waypoints = {}
+    local wpSpacing = 4.0
 
-            -- Add a gentle headland turn point outside the previous row end when transitioning rows
-            if rowIdx > 0 then
-                local prevWp = waypoints[#waypoints]
-                local entryX = r.x0 + tStart * rowX + fracStep * stepX
-                local entryZ = r.z0 + tStart * rowZ + fracStep * stepZ
-                local turnOut = forward and -4.5 or 4.5
-                local midX = (prevWp.x + entryX) * 0.5 + rowDirX * turnOut
-                local midZ = (prevWp.z + entryZ) * 0.5 + rowDirZ * turnOut
-                table.insert(waypoints, { x = midX, z = midZ, isWork = false, isTurn = true })
-            end
+    for i, r in ipairs(rows) do
+        local forward = ((i % 2) == 1)
+        if reverseFirstRow then
+            forward = not forward
+        end
 
-            for s = 0, numSegs do
-                local alpha = s / numSegs
-                local t = tStart + (tEnd - tStart) * alpha
-                local px = r.x0 + t * rowX + fracStep * stepX
-                local pz = r.z0 + t * rowZ + fracStep * stepZ
-                table.insert(waypoints, { x = px, z = pz, isWork = true, isTurn = false })
+        local uA = forward and r.uStart or r.uEnd
+        local uB = forward and r.uEnd or r.uStart
+        local dirSign = forward and 1 or -1
+
+        -- Smooth rounded U-turn arc from previous row's end to this row's start
+        if i > 1 and #waypoints > 0 then
+            local prevR = rows[i - 1]
+            local prevDirSign = -dirSign
+            local prevEndU = (prevDirSign > 0) and prevR.uEnd or prevR.uStart
+            local turnOut = 6.5 -- meters beyond row end for clean turning radius
+            local uPeak = (prevDirSign > 0)
+                and (math.max(prevEndU, uA) + turnOut)
+                or (math.min(prevEndU, uA) - turnOut)
+            local vMid = (prevR.v + r.v) * 0.5
+            local v1 = prevR.v + (r.v - prevR.v) * 0.25
+            local v2 = prevR.v + (r.v - prevR.v) * 0.75
+
+            local turnPts = {
+                { prevEndU + prevDirSign * (turnOut * 0.65), v1 },
+                { uPeak, vMid },
+                { uA - dirSign * (turnOut * 0.65), v2 },
+                { uA - dirSign * 2.5, r.v }, -- align straight before entering next row!
+            }
+            for _, tp in ipairs(turnPts) do
+                local tx, tz = uvToWorld(tp[1], tp[2])
+                table.insert(waypoints, { x = tx, z = tz, isWork = false, isTurn = true })
             end
+        end
+
+        local rowDist = math.abs(uB - uA)
+        local numSegs = math.max(2, math.ceil(rowDist / wpSpacing))
+        for s = 0, numSegs do
+            local alpha = s / numSegs
+            local u = uA + (uB - uA) * alpha
+            local wx, wz = uvToWorld(u, r.v)
+            table.insert(waypoints, { x = wx, z = wz, isWork = true, isTurn = false })
         end
     end
 
@@ -324,6 +519,7 @@ function ADFieldPilot.stopVehicle(vehicleId)
             setImplementsLowered(vehicle, false)
             setImplementsTurnedOn(vehicle, false)
             setImplementsFolded(vehicle, true)
+            safeCall(vehicle, "raiseAIEvent", "onAIFieldWorkerEnd", "onAIImplementEnd")
         end
         releaseVehicleNPC(vehicle, job.helper)
     end
@@ -337,7 +533,7 @@ function ADFieldPilot.clearAll()
     ADFieldPilot.jobs = {}
 end
 
--- Start a mod-owned GoTo pilot (physically drives NPC + vehicle straight to tx, tz).
+-- Start a mod-owned GoTo pilot (physically drives NPC + vehicle smoothly to tx, tz).
 function ADFieldPilot.startGoTo(orderId, vehicle, tx, tz, stopRadius, maxSpeedKmh)
     if g_server == nil or vehicle == nil or tx == nil or tz == nil then
         return nil, "invalid_args"
@@ -362,6 +558,7 @@ function ADFieldPilot.startGoTo(orderId, vehicle, tx, tz, stopRadius, maxSpeedKm
         maxSpeedKmh = maxSpeedKmh or 22.0,
         phase = "DRIVE",
         phaseTimerMs = 0,
+        verifyTimerMs = 0,
         stuckTimerMs = 0,
         reverseTimerMs = 0,
         recoverCount = 0,
@@ -375,7 +572,7 @@ function ADFieldPilot.startGoTo(orderId, vehicle, tx, tz, stopRadius, maxSpeedKm
     return job, nil
 end
 
--- Start a mod-owned FieldWork pilot (unfolds, lowers, activates, and drives every row visually).
+-- Start a mod-owned FieldWork pilot (unfolds, lowers, turns on, and drives every row visually).
 function ADFieldPilot.startFieldWork(orderId, vehicle, field, role, cropName, farmId)
     if g_server == nil or vehicle == nil or field == nil then
         return nil, "invalid_args"
@@ -402,6 +599,10 @@ function ADFieldPilot.startFieldWork(orderId, vehicle, field, role, cropName, fa
         end
     end
 
+    if vehicle.updateAIFieldWorkerImplementData ~= nil then
+        pcall(vehicle.updateAIFieldWorkerImplementData, vehicle)
+    end
+
     local workWidth = ADFieldPilot.detectWorkingWidth(vehicle)
     local waypoints = ADFieldPilot.generateFieldWaypoints(field, vehicle, workWidth)
     if #waypoints == 0 then
@@ -426,6 +627,7 @@ function ADFieldPilot.startFieldWork(orderId, vehicle, field, role, cropName, fa
         maxSpeedKmh = 12.0,
         phase = "APPROACH",
         phaseTimerMs = 0,
+        verifyTimerMs = 0,
         stuckTimerMs = 0,
         reverseTimerMs = 0,
         recoverCount = 0,
@@ -440,7 +642,62 @@ function ADFieldPilot.startFieldWork(orderId, vehicle, field, role, cropName, fa
     return job, nil
 end
 
--- Drive `vehicle` one frame toward world position (tx, tz) using FS22's AIVehicleUtil.driveToPoint.
+-- Compute a smooth Pure-Pursuit lookahead point along `waypoints` starting from `wpIndex`.
+local function getLookaheadPoint(vx, vz, waypoints, wpIndex, lookaheadDist)
+    local wp = waypoints[wpIndex]
+    if wp == nil then
+        return vx, vz
+    end
+    local idx = wpIndex
+    local curX, curZ = wp.x, wp.z
+    local d = ADFieldJobService.getDistance2D(vx, vz, curX, curZ)
+    if d >= lookaheadDist then
+        return curX, curZ
+    end
+    -- Walk forward along subsequent waypoints until we reach `lookaheadDist`
+    while idx < #waypoints do
+        local a = waypoints[idx]
+        local b = waypoints[idx + 1]
+        local segLen = ADFieldJobService.getDistance2D(a.x, a.z, b.x, b.z)
+        local distB = ADFieldJobService.getDistance2D(vx, vz, b.x, b.z)
+        if distB >= lookaheadDist and segLen > 0.1 then
+            local t = ADUtils.clamp((lookaheadDist - d) / math.max(0.1, distB - d), 0, 1)
+            return a.x + (b.x - a.x) * t, a.z + (b.z - a.z) * t
+        end
+        idx = idx + 1
+        curX, curZ = b.x, b.z
+        d = distB
+    end
+    return curX, curZ
+end
+
+-- Check if vehicle has passed perpendicular to the segment (prevWp -> wp) so we never
+-- turn back in circles chasing a slightly-overshot waypoint.
+local function hasPassedWaypoint(vx, vz, waypoints, wpIndex)
+    if wpIndex < 2 or wpIndex >= #waypoints then
+        return false
+    end
+    local prev = waypoints[wpIndex - 1]
+    local cur = waypoints[wpIndex]
+    local segX, segZ = cur.x - prev.x, cur.z - prev.z
+    local segLenSq = segX * segX + segZ * segZ
+    if segLenSq < 1.0 then
+        return true
+    end
+    local dot = (vx - cur.x) * segX + (vz - cur.z) * segZ
+    -- Passed beyond `cur` and reasonably close laterally (< 7m)
+    if dot > 0 then
+        local dist = ADFieldJobService.getDistance2D(vx, vz, cur.x, cur.z)
+        if dist < 7.5 then
+            return true
+        end
+    end
+    return false
+end
+
+-- Steer `vehicle` smoothly toward world target (tx, tz) using FS22's verified
+-- AIVehicleUtil.driveToPoint with safe Pure-Pursuit clamping so curvature never
+-- flips sign when a target is beside or behind the vehicle.
 local function steerVehicleToward(vehicle, dt, tx, tz, maxSpeedKmh, moveForwards)
     safeCall(vehicle, "raiseActive")
     if vehicle.getIsMotorStarted ~= nil and vehicle.startMotor ~= nil then
@@ -469,7 +726,7 @@ local function steerVehicleToward(vehicle, dt, tx, tz, maxSpeedKmh, moveForwards
         end
     end
 
-    local pX, pZ = 0, moveForwards and 5 or -5
+    local pX, pZ = 0, moveForwards and 6 or -6
     if worldToLocal ~= nil then
         local okL, lx, _, lz = pcall(worldToLocal, steerNode, tx, ty, tz)
         if okL and lx ~= nil and lz ~= nil then
@@ -477,8 +734,38 @@ local function steerVehicleToward(vehicle, dt, tx, tz, maxSpeedKmh, moveForwards
         end
     end
 
+    -- Normalize to a smooth Pure-Pursuit lookahead circle (~6.5m) and prevent
+    -- curvature sign-flip when target is beside or behind the vehicle.
+    local safeX, safeZ = pX, pZ
+    local dist = math.sqrt(safeX * safeX + safeZ * safeZ)
+    if dist < 0.05 then
+        safeX, safeZ = 0, moveForwards and 6.0 or -6.0
+    else
+        local desiredR = math.min(dist, 8.0)
+        if desiredR < 3.5 then
+            desiredR = 3.5
+        end
+        safeX = (safeX / dist) * desiredR
+        safeZ = (safeZ / dist) * desiredR
+    end
+
+    local effectiveSpeed = maxSpeedKmh
+    if moveForwards and safeZ < 1.5 then
+        -- Target is beside/behind: turn sharply in the right direction at reduced speed
+        safeZ = 1.5
+        safeX = (safeX >= 0 and 1 or -1) * math.max(math.abs(safeX), 5.5)
+        effectiveSpeed = math.min(effectiveSpeed, 6.5)
+    elseif not moveForwards and safeZ > -1.5 then
+        safeZ = -1.5
+        safeX = (safeX >= 0 and 1 or -1) * math.max(math.abs(safeX), 5.5)
+        effectiveSpeed = math.min(effectiveSpeed, 6.0)
+    elseif math.abs(safeX) > math.abs(safeZ) * 0.65 then
+        -- Slow down smoothly on sharper turns
+        effectiveSpeed = math.min(effectiveSpeed, 8.5)
+    end
+
     if AIVehicleUtil ~= nil and AIVehicleUtil.driveToPoint ~= nil then
-        pcall(AIVehicleUtil.driveToPoint, vehicle, dt, 1, true, moveForwards, pX, pZ, maxSpeedKmh, false)
+        pcall(AIVehicleUtil.driveToPoint, vehicle, dt, 1, true, moveForwards, safeX, safeZ, effectiveSpeed, false)
     end
 end
 
@@ -505,6 +792,7 @@ function ADFieldPilot.update(dt)
                     if job.mode == ADFieldPilot.MODE.FIELDWORK then
                         setImplementsLowered(vehicle, false)
                         setImplementsTurnedOn(vehicle, false)
+                        safeCall(vehicle, "raiseAIEvent", "onAIFieldWorkerEnd", "onAIImplementEnd")
                     end
                     job.status = ADFieldPilot.STATUS.STOPPED_BY_USER
                     job.reason = "stopped_by_user"
@@ -516,6 +804,7 @@ function ADFieldPilot.update(dt)
                             setImplementsLowered(vehicle, false)
                             setImplementsTurnedOn(vehicle, false)
                             setImplementsFolded(vehicle, true)
+                            safeCall(vehicle, "raiseAIEvent", "onAIFieldWorkerEnd", "onAIImplementEnd")
                         end
                         releaseVehicleNPC(vehicle, job.helper)
                         job.progress = 1.0
@@ -524,23 +813,29 @@ function ADFieldPilot.update(dt)
                         local vx, _, vz = ADFieldJobService.getEntityWorldPos(vehicle)
                         local dist = ADFieldJobService.getDistance2D(vx, vz, wp.x, wp.z)
 
-                        -- FIELDWORK phase state machine: APPROACH -> PREPARE -> WORK
+                        -- FIELDWORK phase state machine: APPROACH -> PREPARE (wait until unfolded!) -> WORK
                         if job.mode == ADFieldPilot.MODE.FIELDWORK and job.phase == "PREPARE" then
                             safeCall(vehicle, "raiseActive")
                             safeCall(vehicle, "brake", 1)
-                            if job.phaseTimerMs >= 2000 then
+                            local unfolded = areAllImplementsUnfolded(vehicle)
+                            if (unfolded and job.phaseTimerMs >= 1200) or job.phaseTimerMs >= 14000 then
                                 setImplementsTurnedOn(vehicle, true)
                                 setImplementsLowered(vehicle, true)
                                 job.implementsActive = true
                                 job.phase = "WORK"
                                 job.phaseTimerMs = 0
+                                job.verifyTimerMs = 0
                             end
                         else
-                            -- Check waypoint arrival
+                            -- Advance waypoint on proximity OR clean pass-through (prevents circling!)
                             local reachDist = (job.mode == ADFieldPilot.MODE.GOTO) and (job.stopRadius or 8.0)
-                                or (wp.isTurn and 5.5 or 4.5)
-                            if dist <= reachDist then
+                                or (wp.isTurn and 4.0 or 3.5)
+                            local reached = (dist <= reachDist)
+                                or (job.mode == ADFieldPilot.MODE.FIELDWORK and job.phase == "WORK" and hasPassedWaypoint(vx, vz, job.waypoints, job.wpIndex))
+
+                            if reached then
                                 if job.mode == ADFieldPilot.MODE.FIELDWORK and job.phase == "APPROACH" then
+                                    safeCall(vehicle, "raiseAIEvent", "onAIFieldWorkerStart", "onAIImplementStart")
                                     setImplementsFolded(vehicle, false)
                                     job.phase = "PREPARE"
                                     job.phaseTimerMs = 0
@@ -554,6 +849,7 @@ function ADFieldPilot.update(dt)
                                             setImplementsLowered(vehicle, false)
                                             setImplementsTurnedOn(vehicle, false)
                                             setImplementsFolded(vehicle, true)
+                                            safeCall(vehicle, "raiseAIEvent", "onAIFieldWorkerEnd", "onAIImplementEnd")
                                         end
                                         releaseVehicleNPC(vehicle, job.helper)
                                         job.progress = 1.0
@@ -570,6 +866,15 @@ function ADFieldPilot.update(dt)
                                     end
                                 end
                             else
+                                -- Periodically re-verify implements are actually turned on & lowered on WORK rows
+                                if job.mode == ADFieldPilot.MODE.FIELDWORK and job.phase == "WORK" and wp.isWork then
+                                    job.verifyTimerMs = (job.verifyTimerMs or 0) + dt
+                                    if job.verifyTimerMs >= 500 then
+                                        job.verifyTimerMs = 0
+                                        ensureImplementsWorking(vehicle)
+                                    end
+                                end
+
                                 -- Stuck detection & automatic reverse-and-turn recovery
                                 local spd = 0
                                 if vehicle.getLastSpeed ~= nil then
@@ -579,7 +884,6 @@ function ADFieldPilot.update(dt)
 
                                 if job.reverseTimerMs > 0 then
                                     job.reverseTimerMs = job.reverseTimerMs - dt
-                                    -- Reverse away from obstacle with slight steering offset
                                     local rx, rz = vx - (wp.x - vx), vz - (wp.z - vz)
                                     steerVehicleToward(vehicle, dt, rx + 3, rz, 6.0, false)
                                 else
@@ -595,20 +899,24 @@ function ADFieldPilot.update(dt)
                                             if job.mode == ADFieldPilot.MODE.FIELDWORK then
                                                 setImplementsLowered(vehicle, false)
                                                 setImplementsTurnedOn(vehicle, false)
+                                                safeCall(vehicle, "raiseAIEvent", "onAIFieldWorkerEnd", "onAIImplementEnd")
                                             end
                                             releaseVehicleNPC(vehicle, job.helper)
                                             job.status = ADFieldPilot.STATUS.BLOCKED
                                             job.reason = "blocked"
                                         else
-                                            job.reverseTimerMs = 2200
+                                            job.reverseTimerMs = 2400
                                         end
                                     else
                                         local targetSpeed = job.maxSpeedKmh or 14.0
+                                        local lookahead = 8.0
                                         if job.mode == ADFieldPilot.MODE.FIELDWORK then
                                             if job.phase == "APPROACH" then
                                                 targetSpeed = 16.0
+                                                lookahead = 9.0
                                             elseif wp.isTurn then
-                                                targetSpeed = 8.0
+                                                targetSpeed = 7.5
+                                                lookahead = 5.5
                                             else
                                                 local lim = 11.0
                                                 if vehicle.getSpeedLimit ~= nil then
@@ -618,11 +926,17 @@ function ADFieldPilot.update(dt)
                                                     end
                                                 end
                                                 targetSpeed = math.min(lim, 12.0)
+                                                lookahead = 6.5
                                             end
                                         elseif dist < 18 then
                                             targetSpeed = math.max(5.0, targetSpeed * (dist / 18.0))
                                         end
-                                        steerVehicleToward(vehicle, dt, wp.x, wp.z, targetSpeed, true)
+
+                                        local gx, gz = wp.x, wp.z
+                                        if job.mode == ADFieldPilot.MODE.FIELDWORK and job.phase == "WORK" then
+                                            gx, gz = getLookaheadPoint(vx, vz, job.waypoints, job.wpIndex, lookahead)
+                                        end
+                                        steerVehicleToward(vehicle, dt, gx, gz, targetSpeed, true)
                                     end
                                 end
                             end

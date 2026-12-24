@@ -1,11 +1,11 @@
 # FS22_AutoDirector (Diretor Autônomo da Fazenda)
 
-Suite completa **multiplayer-first** de automação e comando para **Farming Simulator 22** (`descVersion="80"`, **v1.6.0.0**).
+Suite completa **multiplayer-first** de automação e comando para **Farming Simulator 22** (`descVersion="80"`, **v1.6.1.0**).
 
-## Novidades da v1.6.0.0 (Piloto Próprio `ADFieldPilot` + Correção Fatal do `FruitTypeManager`)
-- **Piloto próprio de NPC (`ADFieldPilot`) — sem depender da IA nativa frágil do FS22:** o próprio mod coloca fisicamente o NPC na cabine, liga o motor, desdobra/abaixa/liga implementos e colheitadeiras, dirige até o implemento para acoplar, percorre o campo fileira por fileira usando a geometria real (`fieldDimensions`), faz manobras de cabeceira e desatolamento automático, e dirige a máquina de volta para a sede ao concluir.
-- **Correção do crash fatal em `log.txt`:** substituído `g_fruitTypeManager:getFruitTypeIndexByName` (inexistente no FS22) por `g_fruitTypeManager:getFruitTypeByName(name).index`, eliminando os erros ao colher, plantar e clicar em campos no painel.
-- **100% realista no modo Realista:** descarga automática do tanque da colheitadeira (>=85%), reabastecimento contínuo de semente/adubo/herbicida, pausa automática limpa se o jogador entrar na cabine, e zero timers invisíveis.
+## Novidades da v1.6.1.0 (Piloto `ADFieldPilot` v2: Reconhecimento Real de Campo, Direção Pure-Pursuit & Ativação Real de Implementos)
+- **Ativação real de colheitadeiras, plantadeiras, cultivadores e pulverizadores:** o piloto dispara os eventos oficiais do FS22 (`onAIImplementStart`, `aiImplementStartLine`, `STATE_CHANGE_AI_START_LINE`), **aguarda os implementos terminarem de desdobrar (`Foldable:getIsUnfolded()`)** antes de ligar/abaixar, e revalida continuamente durante toda a fileira para garantir que estão realmente colhendo, plantando ou preparando o solo.
+- **Reconhecimento real da geometria do campo:** lê **todos** os paralelogramos de `fieldDimensions`, alinha no eixo principal do campo e recorta cada fileira exatamente nas bordas reais via `FSDensityMapUtil.getIsFieldAtWorldPos` (funciona em campos retangulares, inclinados ou irregulares).
+- **Direção Pure-Pursuit estável (sem rodar em círculos):** pontos densos a cada 4 m, curvas em U arredondadas de 4 pontos nas cabeceiras, avanço automático ao ultrapassar waypoint, e proteção contra inversão de curvatura em `AIVehicleUtil.driveToPoint`.
 
 ## Novidades da v1.3.0.0 (20+ Funções Integradas)
 
