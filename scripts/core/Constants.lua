@@ -5,7 +5,8 @@
 
 ADConstants = {
     MOD_NAME = "FS22_AutoDirector",
-    MOD_VERSION = "1.5.0.0",
+    MOD_VERSION = "1.5.1.0",
+    SAVE_SCHEMA_VERSION = 2,
     SAVE_FILENAME = "autoDirector.xml",
     UPDATE_INTERVAL_MS = 2000,          -- Server logic tick (low CPU overhead)
     SYNC_THROTTLE_MS = 1000,            -- Minimum interval between progress broadcasts
@@ -15,7 +16,8 @@ ADConstants = {
     FOLLOW_UPDATE_MS = 4000,            -- Re-target convoy / follow-me every 4s
     LOGISTICS_TIMEOUT_MS = 240000,      -- 4 min transport fallback timeout in HYBRID mode
     MIN_REAL_STAGE_MS = 8000,           -- Minimum runtime before assuming AIJob finished naturally
-    MAX_STAGE_RETRIES = 2,              -- Auto-retries if an AI worker stops unexpectedly
+    MAX_STAGE_RETRIES = 4,              -- Auto-retries with alternate field entry points if AI stops early
+    AUTO_ATTACH_RADIUS_M = 15,          -- Smooth hitch proximity radius in meters
     MID_JOB_REFILL_THRESHOLD = 0.15,    -- Refill sower/sprayer when below 15% tank
     COMBINE_UNLOAD_THRESHOLD = 0.85,    -- Unload combine when grain tank reaches 85%
     FUEL_REFILL_THRESHOLD = 0.20,       -- Auto-refuel vehicle when below 20%

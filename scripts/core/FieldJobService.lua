@@ -102,56 +102,308 @@ function ADFieldJobService.getFieldCenter(field)
     return x or 0, z or 0
 end
 
--- Return a verified world coordinate that actually sits on the field (handles L-shaped fields).
-function ADFieldJobService.findBestFieldStartPos(field, farmId)
+-- Real FS22 check whether world position (px, pz) lies on a field.
+function ADFieldJobService.isPointOnField(px, pz)
+    if px == nil or pz == nil then
+        return false
+    end
+    if FSDensityMapUtil ~= nil then
+        if FSDensityMapUtil.getIsFieldAtWorldPos ~= nil then
+            local ok, onField = pcall(FSDensityMapUtil.getIsFieldAtWorldPos, px, pz)
+            if ok and onField ~= nil then
+                return onField == true
+            end
+        end
+        if FSDensityMapUtil.getFieldDataAtWorldPosition ~= nil then
+            local ok, onField = pcall(FSDensityMapUtil.getFieldDataAtWorldPosition, px, 0, pz)
+            if ok and onField ~= nil then
+                return onField == true
+            end
+        end
+    end
+    -- Direct engine fallback (works on all FS22 versions)
+    if g_currentMission ~= nil and g_currentMission.fieldGroundSystem ~= nil and FieldDensityMap ~= nil
+        and getDensityAtWorldPos ~= nil and bitAND ~= nil and bitShiftRight ~= nil
+    then
+        local okD, mapId, firstCh, numCh = pcall(g_currentMission.fieldGroundSystem.getDensityMapData, g_currentMission.fieldGroundSystem, FieldDensityMap.GROUND_TYPE)
+        if okD and mapId ~= nil and firstCh ~= nil and numCh ~= nil then
+            local okB, bits = pcall(getDensityAtWorldPos, mapId, px, 0, pz)
+            if okB and bits ~= nil then
+                local gVal = bitAND(bitShiftRight(bits, firstCh), (2 ^ numCh) - 1)
+                return gVal ~= 0
+            end
+        end
+    end
+    if FSDensityMapUtil ~= nil and FSDensityMapUtil.getFieldStatusAtWorldPos ~= nil then
+        local ok, hasField = pcall(FSDensityMapUtil.getFieldStatusAtWorldPos, px, pz)
+        if ok and hasField then
+            return true
+        end
+    end
+    return false
+end
+
+-- Real FS22 lookup of field ground type at (px, pz).
+function ADFieldJobService.getFieldGroundAtWorldPos(px, pz)
+    if px == nil or pz == nil then
+        return 0
+    end
+    if FSDensityMapUtil ~= nil and FSDensityMapUtil.getFieldDataAtWorldPosition ~= nil then
+        local ok, _, _, groundType = pcall(FSDensityMapUtil.getFieldDataAtWorldPosition, px, 0, pz)
+        if ok and groundType ~= nil then
+            return groundType
+        end
+    end
+    -- Direct engine fallback via FieldGroundSystem
+    if g_currentMission ~= nil and g_currentMission.fieldGroundSystem ~= nil and FieldDensityMap ~= nil
+        and getDensityAtWorldPos ~= nil and bitAND ~= nil and bitShiftRight ~= nil
+    then
+        local fgs = g_currentMission.fieldGroundSystem
+        local okD, mapId, firstCh, numCh = pcall(fgs.getDensityMapData, fgs, FieldDensityMap.GROUND_TYPE)
+        if okD and mapId ~= nil and firstCh ~= nil and numCh ~= nil then
+            local okB, bits = pcall(getDensityAtWorldPos, mapId, px, 0, pz)
+            if okB and bits ~= nil then
+                local rawVal = bitAND(bitShiftRight(bits, firstCh), (2 ^ numCh) - 1)
+                if rawVal > 0 and fgs.getGroundTypeByValue ~= nil then
+                    local okT, gt = pcall(fgs.getGroundTypeByValue, fgs, rawVal)
+                    if okT and gt ~= nil then
+                        return gt
+                    end
+                end
+                return rawVal
+            end
+        end
+    end
+    if FSDensityMapUtil ~= nil and FSDensityMapUtil.getFieldGroundValueAtWorldPos ~= nil then
+        local ok, gVal = pcall(FSDensityMapUtil.getFieldGroundValueAtWorldPos, px, pz)
+        if ok and gVal ~= nil then
+            return gVal
+        end
+    end
+    return 0
+end
+
+-- Check whether world position (px, pz) is owned by farmId using official FS22 FarmlandManager APIs.
+function ADFieldJobService.isPointOwnedByFarm(px, pz, farmId)
+    if farmId == nil or px == nil or pz == nil or g_farmlandManager == nil then
+        return true
+    end
+    if g_farmlandManager.getFarmlandIdAtWorldPosition ~= nil and g_farmlandManager.getFarmlandOwner ~= nil then
+        local okId, flId = pcall(g_farmlandManager.getFarmlandIdAtWorldPosition, g_farmlandManager, px, pz)
+        if okId and flId ~= nil and flId > 0 then
+            local okOwn, owner = pcall(g_farmlandManager.getFarmlandOwner, g_farmlandManager, flId)
+            if okOwn and owner ~= nil then
+                return owner == farmId
+            end
+        end
+    end
+    if g_farmlandManager.getFarmlandOwnerAtWorldPosition ~= nil then
+        local ok, owner = pcall(g_farmlandManager.getFarmlandOwnerAtWorldPosition, g_farmlandManager, px, pz)
+        if ok and owner ~= nil then
+            return owner == farmId
+        end
+    end
+    return true
+end
+
+-- Real FS22 AISystem navmesh reachability check.
+function ADFieldJobService.isPositionReachableByAI(px, pz)
+    if px == nil or pz == nil then
+        return false
+    end
+    if g_currentMission ~= nil and g_currentMission.aiSystem ~= nil and g_currentMission.aiSystem.getIsPositionReachable ~= nil then
+        local ok, reachable = pcall(g_currentMission.aiSystem.getIsPositionReachable, g_currentMission.aiSystem, px, 0, pz)
+        if ok and reachable ~= nil then
+            return reachable == true
+        end
+    end
+    return true
+end
+
+local function dirToYAngle(dx, dz)
+    if dx == nil or dz == nil or (dx == 0 and dz == 0) then
+        return 0
+    end
+    if MathUtil ~= nil and MathUtil.getYRotationFromDirection ~= nil then
+        local len = math.sqrt(dx * dx + dz * dz)
+        if len > 0.0001 then
+            return MathUtil.getYRotationFromDirection(dx / len, dz / len)
+        end
+    end
+    return math.atan2(dx, dz)
+end
+
+local function isPointHarvestReady(px, pz)
+    if FSDensityMapUtil == nil or FSDensityMapUtil.getFruitTypeIndexAtWorldPos == nil or g_fruitTypeManager == nil then
+        return false
+    end
+    local ok, fruitIdx, gState = pcall(FSDensityMapUtil.getFruitTypeIndexAtWorldPos, px, pz)
+    if ok and fruitIdx ~= nil and gState ~= nil and FruitType ~= nil and fruitIdx ~= FruitType.UNKNOWN and gState > 0 then
+        local desc = g_fruitTypeManager:getFruitTypeByIndex(fruitIdx)
+        if desc ~= nil then
+            local minH = desc.minHarvestingGrowthState or 99
+            local maxH = desc.maxHarvestingGrowthState or 99
+            return gState >= minH and gState <= maxH
+        end
+    end
+    return false
+end
+
+-- Build a ranked list of verified field entry points { x, z, angle, score, dist } from
+-- field.fieldDimensions parallelograms + field center, filtered by field status, ownership, and AI reachability.
+function ADFieldJobService.getFieldEntryCandidates(field, farmId, vehicle, role)
     local cx, cz = ADFieldJobService.getFieldCenter(field)
     if field == nil then
-        return cx, cz
+        return { { x = cx, z = cz, angle = 0, score = 0, dist = 0 } }
     end
-    local offset = math.min(25, math.max(8, math.sqrt((field.fieldArea or 1.0) * 10000) * 0.18))
-    local candidates = {
-        { cx, cz },
-        { cx + offset, cz },
-        { cx - offset, cz },
-        { cx, cz + offset },
-        { cx, cz - offset },
-    }
-    -- Also include fieldDimensions triangle sample if available
+
+    local vx, _, vz = ADFieldJobService.getEntityWorldPos(vehicle)
+    local raw = {}
+    local defaultAngle = 0
+
+    -- Extract real FS22 fieldDimensions parallelograms (dimWidth, dimStart=child 0, dimHeight=child 1)
     if field.fieldDimensions ~= nil and getNumOfChildren ~= nil and getChildAt ~= nil and getWorldTranslation ~= nil then
         pcall(function()
-            if getNumOfChildren(field.fieldDimensions) > 0 then
-                local tri = getChildAt(field.fieldDimensions, 0)
-                if tri ~= nil then
-                    local tx, _, tz = getWorldTranslation(tri)
-                    if tx ~= nil and tz ~= nil then
-                        table.insert(candidates, 1, { tx, tz })
+            local numDims = getNumOfChildren(field.fieldDimensions)
+            local limit = math.min(numDims or 0, 4)
+            for i = 0, limit - 1 do
+                local dimWidth = getChildAt(field.fieldDimensions, i)
+                if dimWidth ~= nil and getNumOfChildren(dimWidth) >= 2 then
+                    local dimStart = getChildAt(dimWidth, 0)
+                    local dimHeight = getChildAt(dimWidth, 1)
+                    local x0, _, z0 = getWorldTranslation(dimStart)
+                    local x1, _, z1 = getWorldTranslation(dimWidth)
+                    local x2, _, z2 = getWorldTranslation(dimHeight)
+                    if x0 ~= nil and x1 ~= nil and x2 ~= nil then
+                        local wx, wz = x1 - x0, z1 - z0
+                        local hx, hz = x2 - x0, z2 - z0
+                        local wLen = math.sqrt(wx * wx + wz * wz)
+                        local hLen = math.sqrt(hx * hx + hz * hz)
+                        local mainDx, mainDz = wx, wz
+                        if hLen > wLen then
+                            mainDx, mainDz = hx, hz
+                        end
+                        defaultAngle = dirToYAngle(mainDx, mainDz)
+                        -- Center of parallelogram + 4 inset corners (18% inside field borders, facing inward along main row)
+                        local pts = {
+                            { 0.50, 0.50, mainDx, mainDz },
+                            { 0.18, 0.18, mainDx, mainDz },
+                            { 0.82, 0.18, (hLen > wLen) and hx or -wx, (hLen > wLen) and hz or -wz },
+                            { 0.18, 0.82, (hLen > wLen) and -hx or wx, (hLen > wLen) and -hz or wz },
+                            { 0.82, 0.82, -mainDx, -mainDz },
+                        }
+                        for _, u in ipairs(pts) do
+                            local px = x0 + u[1] * wx + u[2] * hx
+                            local pz = z0 + u[1] * wz + u[2] * hz
+                            table.insert(raw, { x = px, z = pz, angle = dirToYAngle(u[3], u[4]) })
+                        end
                     end
                 end
             end
         end)
     end
 
-    for _, pt in ipairs(candidates) do
-        local px, pz = pt[1], pt[2]
-        local ownerOk = true
-        if farmId ~= nil and g_farmlandManager ~= nil and g_farmlandManager.getFarmlandOwnerAtWorldPosition ~= nil then
-            local ok, owner = pcall(g_farmlandManager.getFarmlandOwnerAtWorldPosition, g_farmlandManager, px, pz)
-            if ok and owner ~= nil and owner ~= farmId then
-                ownerOk = false
-            end
+    -- Also add field center + 4 cardinal offsets
+    local offset = math.min(25, math.max(8, math.sqrt((field.fieldArea or 1.0) * 10000) * 0.18))
+    table.insert(raw, { x = cx, z = cz, angle = defaultAngle })
+    table.insert(raw, { x = cx + offset, z = cz, angle = dirToYAngle(-1, 0) })
+    table.insert(raw, { x = cx - offset, z = cz, angle = dirToYAngle(1, 0) })
+    table.insert(raw, { x = cx, z = cz + offset, angle = dirToYAngle(0, -1) })
+    table.insert(raw, { x = cx, z = cz - offset, angle = dirToYAngle(0, 1) })
+
+    local ranked = {}
+    for _, pt in ipairs(raw) do
+        local onField = ADFieldJobService.isPointOnField(pt.x, pt.z)
+        local ownerOk = ADFieldJobService.isPointOwnedByFarm(pt.x, pt.z, farmId)
+        local reachable = ADFieldJobService.isPositionReachableByAI(pt.x, pt.z)
+        local harvestOk = (role == "HARVEST") and isPointHarvestReady(pt.x, pt.z) or false
+        local score = 0
+        if onField then score = score + 100 end
+        if ownerOk then score = score + 50 end
+        if reachable then score = score + 80 end
+        if harvestOk then score = score + 40 end
+        local dist = (vx ~= nil and vz ~= nil) and ADFieldJobService.getDistance2D(vx, vz, pt.x, pt.z) or 0
+        table.insert(ranked, {
+            x = pt.x,
+            z = pt.z,
+            angle = pt.angle or defaultAngle,
+            score = score,
+            dist = dist,
+            onField = onField,
+            ownerOk = ownerOk,
+            reachable = reachable,
+        })
+    end
+
+    table.sort(ranked, function(a, b)
+        if a.score ~= b.score then
+            return a.score > b.score
         end
-        local onField = false
-        if FSDensityMapUtil ~= nil and FSDensityMapUtil.getFieldStatusAtWorldPos ~= nil then
-            local ok, hasField = pcall(FSDensityMapUtil.getFieldStatusAtWorldPos, px, pz)
-            if ok and hasField then
-                onField = true
-            end
-        end
-        if ownerOk and onField then
-            return px, pz
+        return a.dist < b.dist
+    end)
+
+    return ranked
+end
+
+-- Return a verified world coordinate that actually sits on the field (handles L-shaped fields).
+function ADFieldJobService.findBestFieldStartPos(field, farmId, vehicle, role)
+    local ranked = ADFieldJobService.getFieldEntryCandidates(field, farmId, vehicle, role)
+    if #ranked > 0 then
+        return ranked[1].x, ranked[1].z, ranked[1].angle or 0
+    end
+    local cx, cz = ADFieldJobService.getFieldCenter(field)
+    return cx, cz, 0
+end
+
+-- Check whether a vehicle is already positioned on or right at the border of `field`
+-- facing into it (so AIJobFieldWork can use isDirectStart=true just like pressing H in FS22,
+-- avoiding AITaskDriveTo navmesh rejections for wide combines/implements).
+function ADFieldJobService.isVehicleReadyForDirectFieldWork(vehicle, field, farmId)
+    if vehicle == nil or field == nil then
+        return false
+    end
+    local vx, _, vz = ADFieldJobService.getEntityWorldPos(vehicle)
+    if vx == nil or vz == nil then
+        return false
+    end
+    -- Sanity-check proximity to the target field so we never direct-start on a neighboring field
+    local cx, cz = ADFieldJobService.getFieldCenter(field)
+    local approxRadius = math.sqrt((field.fieldArea or 1.0) * 10000) * 1.1 + 45
+    if ADFieldJobService.getDistance2D(vx, vz, cx, cz) > approxRadius then
+        return false
+    end
+
+    -- Check vehicle's own position first
+    if ADFieldJobService.isPointOnField(vx, vz) and ADFieldJobService.isPointOwnedByFarm(vx, vz, farmId) then
+        return true
+    end
+
+    -- Tight forward probes (3..9m) ahead of vehicle (within FS22 AIFieldWorker's lookahead range)
+    local dirNode = vehicle.rootNode
+    if vehicle.getAIDirectionNode ~= nil then
+        local okD, n = pcall(vehicle.getAIDirectionNode, vehicle)
+        if okD and n ~= nil then
+            dirNode = n
         end
     end
-    return cx, cz
+    if dirNode ~= nil and localToWorld ~= nil then
+        local probes = {
+            { 0, 0, 3 },
+            { 0, 0, 6 },
+            { 0, 0, 9 },
+            { -2.5, 0, 5 },
+            { 2.5, 0, 5 },
+        }
+        for _, p in ipairs(probes) do
+            local okP, px, _, pz = pcall(localToWorld, dirNode, p[1], p[2], p[3])
+            if okP and px ~= nil and pz ~= nil then
+                if ADFieldJobService.isPointOnField(px, pz) and ADFieldJobService.isPointOwnedByFarm(px, pz, farmId) then
+                    return true
+                end
+            end
+        end
+    end
+    return false
 end
 
 -- Check if a ground value represents already-worked soil (cultivated/plowed/seedbed/rolled).
@@ -177,8 +429,8 @@ local function isGroundWorked(groundValue)
     return false
 end
 
--- Sample 5 points around the field center for reliable crop/growth and soil-state detection
--- even on irregular or L-shaped fields.
+-- Sample multiple points across the field (using real fieldDimensions + center) for reliable
+-- crop/growth and soil-state detection even on irregular or L-shaped fields.
 function ADFieldJobService.inspectField(field)
     local info = {
         cropName = nil,
@@ -191,6 +443,8 @@ function ADFieldJobService.inspectField(field)
         hasCrop = false,
         sampleCount = 0,
         readySamples = 0,
+        totalSamples = 0,
+        readyRatio = 0,
     }
     if field == nil then
         return info
@@ -205,8 +459,29 @@ function ADFieldJobService.inspectField(field)
         { cx, cz + offset },
         { cx, cz - offset },
     }
+    if field.fieldDimensions ~= nil and getNumOfChildren ~= nil and getChildAt ~= nil and getWorldTranslation ~= nil then
+        pcall(function()
+            if getNumOfChildren(field.fieldDimensions) > 0 then
+                local dimWidth = getChildAt(field.fieldDimensions, 0)
+                if dimWidth ~= nil and getNumOfChildren(dimWidth) >= 2 then
+                    local x0, _, z0 = getWorldTranslation(getChildAt(dimWidth, 0))
+                    local x1, _, z1 = getWorldTranslation(dimWidth)
+                    local x2, _, z2 = getWorldTranslation(getChildAt(dimWidth, 1))
+                    if x0 ~= nil and x1 ~= nil and x2 ~= nil then
+                        local wx, wz = x1 - x0, z1 - z0
+                        local hx, hz = x2 - x0, z2 - z0
+                        table.insert(points, { x0 + 0.5 * wx + 0.5 * hx, z0 + 0.5 * wz + 0.5 * hz })
+                        table.insert(points, { x0 + 0.25 * wx + 0.25 * hx, z0 + 0.25 * wz + 0.25 * hz })
+                        table.insert(points, { x0 + 0.75 * wx + 0.75 * hx, z0 + 0.75 * wz + 0.75 * hz })
+                    end
+                end
+            end
+        end)
+    end
 
+    info.totalSamples = #points
     local counts = {}
+    local readyByFruit = {}
     local bestFruitKey = nil
     local bestCount = 0
     local maxGStateByFruit = {}
@@ -222,19 +497,25 @@ function ADFieldJobService.inspectField(field)
                 if gState > (maxGStateByFruit[fruitIdx] or 0) then
                     maxGStateByFruit[fruitIdx] = gState
                 end
+                local desc = g_fruitTypeManager ~= nil and g_fruitTypeManager:getFruitTypeByIndex(fruitIdx) or nil
+                if desc ~= nil then
+                    local minH = desc.minHarvestingGrowthState or 99
+                    local maxH = desc.maxHarvestingGrowthState or 99
+                    if gState >= minH and gState <= maxH then
+                        readyByFruit[fruitIdx] = (readyByFruit[fruitIdx] or 0) + 1
+                    end
+                end
                 if counts[fruitIdx] > bestCount then
                     bestCount = counts[fruitIdx]
                     bestFruitKey = fruitIdx
                 end
             end
         end
-        if FSDensityMapUtil ~= nil and FSDensityMapUtil.getFieldGroundValueAtWorldPos ~= nil then
-            local okG, gVal = pcall(FSDensityMapUtil.getFieldGroundValueAtWorldPos, pt[1], pt[2])
-            if okG and gVal ~= nil and gVal > 0 then
-                groundSamples = groundSamples + 1
-                if isGroundWorked(gVal) then
-                    workedSamples = workedSamples + 1
-                end
+        local gVal = ADFieldJobService.getFieldGroundAtWorldPos(pt[1], pt[2])
+        if gVal ~= nil and gVal > 0 then
+            groundSamples = groundSamples + 1
+            if isGroundWorked(gVal) then
+                workedSamples = workedSamples + 1
             end
         end
     end
@@ -250,6 +531,8 @@ function ADFieldJobService.inspectField(field)
             info.growthState = gState
             info.maxGrowthState = desc.maxHarvestingGrowthState or desc.numGrowthStates or 8
             info.hasCrop = gState > 0
+            info.readySamples = readyByFruit[bestFruitKey] or 0
+            info.readyRatio = (info.totalSamples > 0) and (info.readySamples / info.totalSamples) or 0
             info.isReadyToHarvest = (gState >= minH and gState <= maxH)
         end
     end
@@ -371,7 +654,7 @@ local function isDrivableAIVehicle(vehicle)
         and hasSpec(vehicle, "aiJobVehicle")
 end
 
--- Check whether a table (either hash set [idx]=true or array {idx,...}) contains fruitIdx.
+-- Check whether a table (either boolean hash set [idx]=true or integer array {idx,...}) contains fruitIdx.
 local function tableContainsFruit(tbl, targetFruitIdx)
     if tbl == nil or targetFruitIdx == nil then
         return false
@@ -379,11 +662,8 @@ local function tableContainsFruit(tbl, targetFruitIdx)
     if tbl[targetFruitIdx] == true then
         return true
     end
-    for k, v in pairs(tbl) do
+    for _, v in pairs(tbl) do
         if v == targetFruitIdx then
-            return true
-        end
-        if k == targetFruitIdx and v ~= false and v ~= nil then
             return true
         end
     end
@@ -595,8 +875,8 @@ function ADFieldJobService.findCompatibleAttachJoints(attacherVehicle, attachabl
     local vJoints = attacherVehicle:getAttacherJoints() or {}
     local iJoints = attachable:getInputAttacherJoints() or {}
     for vIdx, vJoint in pairs(vJoints) do
-        local occupied = false
-        if attacherVehicle.getImplementByJointDescIndex ~= nil then
+        local occupied = (vJoint.jointIndex ~= nil and vJoint.jointIndex ~= 0)
+        if not occupied and attacherVehicle.getImplementByJointDescIndex ~= nil then
             local okImpl, existing = pcall(attacherVehicle.getImplementByJointDescIndex, attacherVehicle, vIdx)
             if okImpl and existing ~= nil then
                 occupied = true
@@ -604,16 +884,7 @@ function ADFieldJobService.findCompatibleAttachJoints(attacherVehicle, attachabl
         end
         if not occupied then
             for iIdx, iJoint in pairs(iJoints) do
-                local compat = false
-                if attacherVehicle.getAttacherJointCompatibility ~= nil then
-                    local okC, res = pcall(attacherVehicle.getAttacherJointCompatibility, attacherVehicle, vIdx, iIdx)
-                    if okC and res == true then
-                        compat = true
-                    end
-                elseif vJoint.jointType ~= nil and iJoint.jointType ~= nil and vJoint.jointType == iJoint.jointType then
-                    compat = true
-                end
-                if compat then
+                if vJoint.jointType ~= nil and iJoint.jointType ~= nil and vJoint.jointType == iJoint.jointType then
                     return vIdx, iIdx
                 end
             end
@@ -644,7 +915,11 @@ function ADFieldJobService.tryAttachImplement(attacherVehicle, attachable, farmI
     if not ok then
         return false, tostring(err)
     end
-    return isObjectAttached(attachable), isObjectAttached(attachable) and nil or "attach_failed"
+    local attached = isObjectAttached(attachable)
+    if attached and attacherVehicle.updateAIFieldWorkerImplementData ~= nil then
+        pcall(attacherVehicle.updateAIFieldWorkerImplementData, attacherVehicle)
+    end
+    return attached, attached and nil or "attach_failed"
 end
 
 -- Distance-aware equipment search:
@@ -1035,7 +1310,9 @@ function ADFieldJobService.startGoToJob(vehicle, targetX, targetZ, angle, farmId
 end
 
 -- Create and start a native FS22 AIJobFieldWork on the server.
-function ADFieldJobService.startFieldWorkJob(vehicle, field, farmId, cropName)
+-- Supports direct-start (identical to pressing H) when already on/at the field edge,
+-- and cycles through distinct reachable field-aligned entry points on retries.
+function ADFieldJobService.startFieldWorkJob(vehicle, field, farmId, cropName, role, attemptIdx)
     if g_server == nil or vehicle == nil or field == nil then
         return nil, "invalid_args"
     end
@@ -1043,10 +1320,29 @@ function ADFieldJobService.startFieldWorkJob(vehicle, field, farmId, cropName)
         return nil, "ai_system_unavailable"
     end
 
+    if g_currentMission.aiSystem.getAILimitedReached ~= nil then
+        local okLim, lim = pcall(g_currentMission.aiSystem.getAILimitedReached, g_currentMission.aiSystem)
+        if okLim and lim == true then
+            return nil, "ai_limit_reached"
+        end
+    end
+
+    -- Refresh FS22's internal AI implement list (crucial right after attaching a header/sower)
+    if vehicle.updateAIFieldWorkerImplementData ~= nil then
+        pcall(vehicle.updateAIFieldWorkerImplementData, vehicle)
+    end
+
     if vehicle.getCanStartAIVehicle ~= nil then
         local okCan, canStart = pcall(vehicle.getCanStartAIVehicle, vehicle)
         if okCan and canStart == false then
             return nil, "vehicle_cannot_start_ai"
+        end
+    end
+
+    if vehicle.getCanStartFieldWork ~= nil then
+        local okFW, canFW = pcall(vehicle.getCanStartFieldWork, vehicle)
+        if okFW and canFW == false then
+            return nil, "no_ai_implement"
         end
     end
 
@@ -1084,20 +1380,34 @@ function ADFieldJobService.startFieldWorkJob(vehicle, field, farmId, cropName)
         return nil, "create_job_failed"
     end
 
-    local wx, wz = ADFieldJobService.findBestFieldStartPos(field, farmId)
+    local tryIdx = attemptIdx or 0
+    local alignedAtField = ADFieldJobService.isVehicleReadyForDirectFieldWork(vehicle, field, farmId)
+    local candidates = ADFieldJobService.getFieldEntryCandidates(field, farmId, vehicle, role)
+    local candOffset = (alignedAtField and tryIdx > 0) and (tryIdx - 1) or tryIdx
+    local cand = candidates[(candOffset % math.max(1, #candidates)) + 1]
+    local wx = cand ~= nil and cand.x or select(1, ADFieldJobService.getFieldCenter(field))
+    local wz = cand ~= nil and cand.z or select(2, ADFieldJobService.getFieldCenter(field))
+    local targetAngle = cand ~= nil and (cand.angle or 0) or 0
+
+    -- Direct-start (identical to pressing H in FS22) when vehicle is already on or facing straight into the field.
+    -- On retry #1 after a direct-start failure, fall back to driveToTask with candidates[1] (the best interior point).
+    local useDirectStart = (tryIdx == 0 and alignedAtField)
+        or (tryIdx >= 2 and not alignedAtField and cand ~= nil and (cand.dist or math.huge) <= 25)
+
     local configured, cfgErr = pcall(function()
         if job.applyCurrentState ~= nil then
-            pcall(job.applyCurrentState, job, vehicle, g_currentMission, farmId, false)
+            pcall(job.applyCurrentState, job, vehicle, g_currentMission, farmId, useDirectStart)
         end
+        job.isDirectStart = useDirectStart
         if job.vehicleParameter ~= nil and job.vehicleParameter.setVehicle ~= nil then
             job.vehicleParameter:setVehicle(vehicle)
         end
-        if job.positionAngleParameter ~= nil then
+        if not useDirectStart and job.positionAngleParameter ~= nil then
             if job.positionAngleParameter.setPosition ~= nil then
                 job.positionAngleParameter:setPosition(wx, wz)
             end
             if job.positionAngleParameter.setAngle ~= nil then
-                job.positionAngleParameter:setAngle(0)
+                job.positionAngleParameter:setAngle(targetAngle)
             end
         end
         if job.setValues ~= nil then
@@ -1122,6 +1432,10 @@ function ADFieldJobService.startFieldWorkJob(vehicle, field, farmId, cropName)
     if not started then
         return nil, tostring(err or "start_job_failed")
     end
+
+    ADUtils.log("Started AIJobFieldWork (%s) veh=%s field=%d direct=%s pos=(%.1f,%.1f) ang=%.2f try=%d",
+        tostring(role or "?"), ADFieldJobService.getVehicleDisplayName(vehicle), field.fieldId or 0,
+        tostring(useDirectStart), wx or 0, wz or 0, targetAngle or 0, tryIdx)
 
     return job, nil
 end
@@ -1169,15 +1483,15 @@ end
 function ADFieldJobService.isFieldReadyForHarvest(fieldId, expectedCrop)
     local field = ADFieldJobService.getFieldById(fieldId)
     if field == nil then
-        return false, 0, 0
+        return false, 0, 0, 0
     end
     local info = ADFieldJobService.inspectField(field)
     if info.isReadyToHarvest then
         if expectedCrop == nil or info.cropName == nil or string.upper(info.cropName) == string.upper(expectedCrop) then
-            return true, info.growthState, info.maxGrowthState
+            return true, info.growthState, info.maxGrowthState, info.readyRatio or 0
         end
     end
-    return false, info.growthState, info.maxGrowthState
+    return false, info.growthState, info.maxGrowthState, 0
 end
 
 -- Check FS22 Seasonal Growth planting calendar using the engine's own API

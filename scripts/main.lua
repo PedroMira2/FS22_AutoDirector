@@ -14,6 +14,7 @@ AutoDirector = {
 
 function AutoDirector:loadMap(name)
     self.manager:reset()
+    self.manager:subscribeAIEvents()
 
     if g_server ~= nil and g_currentMission ~= nil and g_currentMission.missionInfo ~= nil then
         local saveDir = g_currentMission.missionInfo.savegameDirectory
@@ -47,6 +48,7 @@ function AutoDirector:loadMap(name)
 end
 
 function AutoDirector:deleteMap()
+    self.manager:unsubscribeAIEvents()
     self.manager:reset()
 end
 

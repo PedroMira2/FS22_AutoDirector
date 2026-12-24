@@ -153,7 +153,7 @@
         <e k="ad_msg_admin_only" v="Apenas Admin/Host pode usar este comando." />
         <e k="ad_msg_field_not_owned" v="Este campo não pertence à sua fazenda." />
         <e k="ad_msg_no_money" v="Saldo insuficiente para esta operação." />
-        <e k="ad_msg_no_machine" v="Nenhuma máquina compatível ociosa (ative Empreiteiro ou Aluguel Auto)." />
+        <e k="ad_msg_no_machine" v="Nenhuma máquina compatível livre na fazenda." />
         <e k="ad_msg_no_trailer" v="Nenhuma carreta ociosa encontrada (modo Realista)." />
         <e k="ad_msg_ai_failed" v="Falha ao iniciar IA (%s): %s" />
         <e k="ad_msg_ai_stopped" v="IA parou antes de concluir (%s). Verifique a máquina e o campo." />

@@ -27,7 +27,76 @@ function ADDirectorManager.new()
     self.lastSyncMs = 0
     self.dirty = false
     self.localHudVisible = true
+    self.aiEventSubscribed = false
     return self
+end
+
+function ADDirectorManager:subscribeAIEvents()
+    if g_server == nil or self.aiEventSubscribed then
+        return
+    end
+    if g_messageCenter ~= nil and MessageType ~= nil and MessageType.AI_JOB_STOPPED ~= nil then
+        pcall(g_messageCenter.subscribe, g_messageCenter, MessageType.AI_JOB_STOPPED, self.onAIJobStopped, self)
+        self.aiEventSubscribed = true
+    end
+end
+
+function ADDirectorManager:unsubscribeAIEvents()
+    if not self.aiEventSubscribed then
+        return
+    end
+    if g_messageCenter ~= nil then
+        pcall(g_messageCenter.unsubscribeAll, g_messageCenter, self)
+    end
+    self.aiEventSubscribed = false
+end
+
+function ADDirectorManager:onAIJobStopped(job, aiMessage)
+    if g_server == nil or job == nil then
+        return
+    end
+    local veh = nil
+    if job.vehicleParameter ~= nil and job.vehicleParameter.getVehicle ~= nil then
+        local ok, v = pcall(job.vehicleParameter.getVehicle, job.vehicleParameter)
+        if ok then
+            veh = v
+        end
+    end
+    local vehId = veh ~= nil and (veh.id or 0) or 0
+    local msgClass = ""
+    local msgText = ""
+    if aiMessage ~= nil then
+        if ClassUtil ~= nil and ClassUtil.getClassNameByObject ~= nil then
+            local okC, cn = pcall(ClassUtil.getClassNameByObject, aiMessage)
+            if okC and cn ~= nil then
+                msgClass = tostring(cn)
+            end
+        end
+        if msgClass == "" and aiMessage.className ~= nil then
+            msgClass = tostring(aiMessage.className)
+        end
+        if aiMessage.getMessage ~= nil then
+            local okM, txt = pcall(aiMessage.getMessage, aiMessage, job)
+            if not okM or txt == nil or txt == "" then
+                okM, txt = pcall(aiMessage.getMessage, aiMessage)
+            end
+            if okM and txt ~= nil then
+                msgText = tostring(txt)
+            end
+        end
+    end
+
+    for _, order in pairs(self.orders) do
+        local matched = (order.activeJobRef ~= nil and order.activeJobRef == job)
+            or (vehId > 0 and order.activeVehicleId == vehId and (order.usingRealJob or order.usingRealDeliver or order.attachingPhase))
+        if matched then
+            order.lastAIStopClass = msgClass
+            order.lastAIStopText = msgText
+            ADUtils.log("Order #%d AI job stopped (veh=%d, class=%s, msg=%s)",
+                order.id or 0, vehId, msgClass ~= "" and msgClass or "?", msgText ~= "" and msgText or "-")
+            break
+        end
+    end
 end
 
 function ADDirectorManager:reset()
@@ -549,6 +618,9 @@ function ADDirectorManager:releaseVehicle(order)
     order.attachingPhase = false
     order.pendingImplementId = 0
     order.pendingRole = nil
+    order.activeJobRef = nil
+    order.lastAIStopClass = nil
+    order.lastAIStopText = nil
 end
 
 function ADDirectorManager:setOrderState(order, newState, progress, note)
@@ -644,11 +716,12 @@ function ADDirectorManager:beginFieldStage(order, settings, role, durationFactor
 
     local vehicle = match ~= nil and match.vehicle or nil
 
-    -- Handle unattached implement pairing (auto-attach if nearby, or drive over with AIJobGoTo)
+    -- Handle unattached implement pairing (smooth auto-attach <= 15m, or drive NPC over via AIJobGoTo)
+    local attachRadius = ADConstants.AUTO_ATTACH_RADIUS_M or 15
     if match ~= nil and match.needsAttach and match.implement ~= nil and field ~= nil and settings.logisticsMode ~= ADConstants.MODE.MANAGER then
         local impl = match.implement
         local pairDist = match.pairDistance or math.huge
-        if pairDist <= 30 then
+        if pairDist <= attachRadius then
             local attached, aErr = ADFieldJobService.tryAttachImplement(vehicle, impl, order.farmId)
             if attached then
                 ADUtils.log("Order #%d auto-attached %s to %s", order.id,
@@ -666,6 +739,9 @@ function ADDirectorManager:beginFieldStage(order, settings, role, durationFactor
                 if goJob ~= nil then
                     order.activeVehicleId = vehicle.id or 0
                     order.activeVehicleName = match.displayName
+                    order.activeJobRef = goJob
+                    order.lastAIStopClass = nil
+                    order.lastAIStopText = nil
                     order.attachingPhase = true
                     order.pendingImplementId = impl.id or 0
                     order.pendingRole = role
@@ -693,21 +769,30 @@ function ADDirectorManager:beginFieldStage(order, settings, role, durationFactor
 
         self:maintainActiveVehicle(order, vehicle, settings)
 
-        local job, err = ADFieldJobService.startFieldWorkJob(vehicle, field, order.farmId, order.cropName)
+        -- Set tracking fields BEFORE startJob so any synchronous AI_JOB_STOPPED event matches cleanly
+        order.activeVehicleId = vehicle.id or 0
+        order.activeVehicleName = ADFieldJobService.getVehicleDisplayName(vehicle)
+        order.usingRealJob = true
+        order.attachingPhase = false
+        order.pendingImplementId = 0
+        order.pendingRole = nil
+        order.lastAIStopClass = nil
+        order.lastAIStopText = nil
+
+        local job, err = ADFieldJobService.startFieldWorkJob(vehicle, field, order.farmId, order.cropName, role, order.retryCount or 0)
         if job ~= nil then
-            order.activeVehicleId = vehicle.id or 0
-            order.activeVehicleName = ADFieldJobService.getVehicleDisplayName(vehicle)
-            order.usingRealJob = true
-            order.attachingPhase = false
-            order.pendingImplementId = 0
-            order.pendingRole = nil
+            order.activeJobRef = job
             order.stageTimerMs = 0
             order.lastNote = order.activeVehicleName
             self.dirty = true
             return true
         else
+            self:releaseVehicle(order)
             ADUtils.warn("Order #%d real AIJobFieldWork (%s) failed: %s", order.id, role, tostring(err))
-            if settings.logisticsMode ~= ADConstants.MODE.MANAGER and not settings.allowContractor and not settings.autoRent then
+            -- In REALISTIC mode, NEVER silently fall back to an invisible background timer!
+            if settings.logisticsMode == ADConstants.MODE.REALISTIC
+                or (settings.logisticsMode ~= ADConstants.MODE.MANAGER and not settings.allowContractor and not settings.autoRent)
+            then
                 local realMsg = ADUtils.formatText("ad_msg_ai_failed", role, tostring(err))
                 self:addAlert(string.format("#%d: %s", order.id, realMsg), 2)
                 self:setOrderState(order, ADConstants.STATE.ERROR, order.progress, realMsg)
@@ -716,8 +801,10 @@ function ADDirectorManager:beginFieldStage(order, settings, role, durationFactor
         end
     end
 
-    -- Fallback: Manager mode, Contractor, or Auto-Rent implement (#16)
-    if settings.logisticsMode == ADConstants.MODE.MANAGER or settings.allowContractor or settings.autoRent then
+    -- Simulated timer fallback ONLY allowed outside REALISTIC mode (explicit Manager mode, or Hybrid+Contractor/AutoRent)
+    if settings.logisticsMode == ADConstants.MODE.MANAGER
+        or (settings.logisticsMode ~= ADConstants.MODE.REALISTIC and (settings.allowContractor or settings.autoRent))
+    then
         if vehicle == nil and (settings.allowContractor or settings.autoRent) then
             local rate = settings.autoRent and ADConstants.RENTAL_FEE_PER_HA or ADConstants.CONTRACTOR_FEE_PER_HA
             local fee = self:applySubsidy(order.farmId, order.areaHa * rate, settings)
@@ -885,11 +972,12 @@ function ADDirectorManager:tryStartRealDelivery(order, settings, preselectedVehi
 
     local trailerVeh = match.vehicle
 
-    -- Pair & hitch an unattached farm trailer realistically (auto-attach <= 30m, or drive NPC over via AIJobGoTo)
+    -- Pair & hitch an unattached farm trailer realistically (smooth auto-attach <= 15m, or drive NPC over via AIJobGoTo)
+    local attachRadius = ADConstants.AUTO_ATTACH_RADIUS_M or 15
     if match.needsAttach and match.implement ~= nil then
         local impl = match.implement
         local pairDist = match.pairDistance or math.huge
-        if pairDist <= 30 then
+        if pairDist <= attachRadius then
             local attached, aErr = ADFieldJobService.tryAttachImplement(trailerVeh, impl, order.farmId)
             if not attached then
                 ADUtils.warn("Order #%d could not auto-attach trailer %s: %s", order.id,
@@ -903,6 +991,9 @@ function ADDirectorManager:tryStartRealDelivery(order, settings, preselectedVehi
                 if goJob ~= nil then
                     order.activeVehicleId = trailerVeh.id or 0
                     order.activeVehicleName = match.displayName
+                    order.activeJobRef = goJob
+                    order.lastAIStopClass = nil
+                    order.lastAIStopText = nil
                     order.attachingPhase = true
                     order.pendingImplementId = impl.id or 0
                     order.pendingRole = "TRAILER"
@@ -921,16 +1012,26 @@ function ADDirectorManager:tryStartRealDelivery(order, settings, preselectedVehi
 
     self:maintainActiveVehicle(order, trailerVeh, settings)
 
-    local loaded = ADLogisticsService.loadTrailer(order.farmId, trailerVeh, order.cropName, order.harvestLiters)
-    if loaded <= 0 then
-        return false, "load_trailer_failed"
+    local loadQty = order.harvestLiters
+    local pulledFromSilo = 0
+    if order.cycleType == ADConstants.CYCLE.SELL_FROM_SILO then
+        pulledFromSilo = ADLogisticsService.takeFromFarmStorage(order.farmId, order.cropName, loadQty)
+        if pulledFromSilo <= 0 then
+            return false, "silo_empty"
+        end
+        loadQty = pulledFromSilo
     end
 
-    local job, err = ADLogisticsService.startDeliverJob(trailerVeh, order.farmId, targetStation, fillTypeIdx)
-    if job == nil then
-        ADLogisticsService.drainTrailer(order.farmId, trailerVeh, order.cropName)
-        ADUtils.warn("Order #%d real AIJobDeliver failed: %s", order.id, tostring(err))
-        return false, tostring(err or "deliver_failed")
+    local loaded = ADLogisticsService.loadTrailer(order.farmId, trailerVeh, order.cropName, loadQty)
+    if loaded <= 0 then
+        if pulledFromSilo > 0 then
+            ADLogisticsService.addToFarmStorage(order.farmId, order.cropName, pulledFromSilo)
+        end
+        return false, "load_trailer_failed"
+    end
+    -- Refund any excess pulled from silo that did not fit into this trailer trip
+    if pulledFromSilo > loaded then
+        ADLogisticsService.addToFarmStorage(order.farmId, order.cropName, pulledFromSilo - loaded)
     end
 
     order.activeVehicleId = trailerVeh.id or 0
@@ -939,6 +1040,21 @@ function ADDirectorManager:tryStartRealDelivery(order, settings, preselectedVehi
     order.attachingPhase = false
     order.pendingImplementId = 0
     order.pendingRole = nil
+    order.lastAIStopClass = nil
+    order.lastAIStopText = nil
+
+    local job, err = ADLogisticsService.startDeliverJob(trailerVeh, order.farmId, targetStation, fillTypeIdx)
+    if job == nil then
+        ADLogisticsService.drainTrailer(order.farmId, trailerVeh, order.cropName)
+        if pulledFromSilo > 0 then
+            ADLogisticsService.addToFarmStorage(order.farmId, order.cropName, loaded)
+        end
+        self:releaseVehicle(order)
+        ADUtils.warn("Order #%d real AIJobDeliver failed: %s", order.id, tostring(err))
+        return false, tostring(err or "deliver_failed")
+    end
+
+    order.activeJobRef = job
     order.deliverStationName = stationName
     order.deliverPricePerLiter = pricePerLiter
     order.loadedOnTrailerLiters = loaded
@@ -1003,7 +1119,12 @@ function ADDirectorManager:processOrder(order, dtMs)
         if vehicle == nil or impl == nil then
             self:releaseVehicle(order)
             if pendingRole == "TRAILER" then
-                self:tryStartRealDelivery(order, settings)
+                local okDel, delErr = self:tryStartRealDelivery(order, settings)
+                if not okDel and settings.logisticsMode == ADConstants.MODE.REALISTIC then
+                    local realMsg = ADUtils.formatText("ad_msg_ai_failed", "TRAILER", tostring(delErr or "no_trailer"))
+                    self:addAlert(string.format("#%d: %s", order.id, realMsg), 2)
+                    self:setOrderState(order, ADConstants.STATE.ERROR, order.progress, realMsg)
+                end
             else
                 self:beginFieldStage(order, settings, pendingRole, 1.0)
             end
@@ -1013,9 +1134,21 @@ function ADDirectorManager:processOrder(order, dtMs)
         local ix, _, iz = ADFieldJobService.getEntityWorldPos(impl)
         local dist = ADFieldJobService.getDistance2D(vx, vz, ix, iz)
         local isAI = vehicle.getIsAIActive ~= nil and vehicle:getIsAIActive() or false
-        if dist <= 30 or not isAI then
+        local attachRadius = ADConstants.AUTO_ATTACH_RADIUS_M or 15
+        if dist <= attachRadius or not isAI then
             if isAI then
                 ADFieldJobService.stopVehicleAI(vehicle)
+            end
+            -- Never teleport an implement across the map if AIJobGoTo failed far away
+            if dist > (attachRadius + 6) then
+                local stopDetail = (order.lastAIStopText ~= nil and order.lastAIStopText ~= "" and order.lastAIStopText)
+                    or (order.lastAIStopClass ~= nil and order.lastAIStopClass ~= "" and order.lastAIStopClass)
+                    or string.format("unreachable_implement_%dm", math.floor(dist))
+                self:releaseVehicle(order)
+                local realMsg = ADUtils.formatText("ad_msg_ai_failed", tostring(pendingRole), stopDetail)
+                self:addAlert(string.format("#%d: %s", order.id, realMsg), 2)
+                self:setOrderState(order, ADConstants.STATE.ERROR, order.progress, realMsg)
+                return
             end
             local attached, aErr = ADFieldJobService.tryAttachImplement(vehicle, impl, order.farmId)
             order.attachingPhase = false
@@ -1053,6 +1186,13 @@ function ADDirectorManager:processOrder(order, dtMs)
         local vehicle = ADFieldJobService.getVehicleById(order.activeVehicleId)
         if vehicle ~= nil then
             self:maintainActiveVehicle(order, vehicle, settings)
+            -- Multi-compartment trailer edge case: if already loaded and stuck waiting for filling, skip straight to unload
+            if order.activeJobRef ~= nil and order.activeJobRef.getCanSkipTask ~= nil and order.activeJobRef.skipCurrentTask ~= nil then
+                local okSkip, canSkip = pcall(order.activeJobRef.getCanSkipTask, order.activeJobRef)
+                if okSkip and canSkip == true then
+                    pcall(order.activeJobRef.skipCurrentTask, order.activeJobRef)
+                end
+            end
         end
         local isAI = vehicle ~= nil and vehicle.getIsAIActive ~= nil and vehicle:getIsAIActive() or false
         local timedOut = (settings.logisticsMode == ADConstants.MODE.HYBRID) and (order.stageTimerMs >= ADConstants.LOGISTICS_TIMEOUT_MS)
@@ -1062,7 +1202,12 @@ function ADDirectorManager:processOrder(order, dtMs)
                 ADFieldJobService.stopVehicleAI(vehicle)
                 self:addAlert(string.format("#%d fallback entrega", order.id), 2)
             end
+            local stopClass = order.lastAIStopClass or ""
+            local stopText = order.lastAIStopText or ""
             local leftover = ADLogisticsService.drainTrailer(order.farmId, vehicle, order.cropName)
+            if leftover > 0 and order.cycleType == ADConstants.CYCLE.SELL_FROM_SILO then
+                ADLogisticsService.addToFarmStorage(order.farmId, order.cropName, leftover)
+            end
             local physicallyDelivered = math.max(0, (order.loadedOnTrailerLiters or 0) - leftover)
             local remainingUnloaded = math.max(0, (order.harvestLiters or 0) - physicallyDelivered)
             local finishVeh = vehicle
@@ -1077,6 +1222,16 @@ function ADDirectorManager:processOrder(order, dtMs)
             order.harvestLiters = remainingUnloaded
             if remainingUnloaded > 1 then
                 if settings.logisticsMode == ADConstants.MODE.REALISTIC and not timedOut then
+                    -- Never loop infinitely if the trailer failed to unload anything (e.g. farm silo full or blocked trigger)
+                    if physicallyDelivered <= 0 then
+                        local reasonStr = (stopText ~= "" and stopText)
+                            or (stopClass ~= "" and stopClass)
+                            or "unload_failed_or_full"
+                        local realMsg = ADUtils.formatText("ad_msg_ai_failed", "TRAILER", reasonStr)
+                        self:addAlert(string.format("#%d: %s", order.id, realMsg), 2)
+                        self:setOrderState(order, ADConstants.STATE.ERROR, order.progress, realMsg)
+                        return
+                    end
                     local okNext, nextErr = self:tryStartRealDelivery(order, settings, finishVeh)
                     if okNext then
                         return
@@ -1148,31 +1303,78 @@ function ADDirectorManager:processOrder(order, dtMs)
 
         local isAI = vehicle ~= nil and vehicle.getIsAIActive ~= nil and vehicle:getIsAIActive() or false
         if not isAI then
-            if st == ADConstants.STATE.HARVESTING and vehicle ~= nil then
-                self:unloadCombineIfNeeded(order, vehicle, true)
+            local stopClass = order.lastAIStopClass or ""
+            local stopText = order.lastAIStopText or ""
+            local finishedVeh = vehicle
+
+            if st == ADConstants.STATE.HARVESTING and finishedVeh ~= nil then
+                self:unloadCombineIfNeeded(order, finishedVeh, true)
             end
+
+            -- Handle specific FS22 engine stop messages cleanly!
+            if stopClass == "AIMessageSuccessStoppedByUser" then
+                self:releaseVehicle(order)
+                order.prevState = st
+                order.state = ADConstants.STATE.PAUSED
+                order.needsDispatch = true
+                order.lastNote = "Pausado (jogador)"
+                self.dirty = true
+                return
+            elseif stopClass == "AIMessageErrorWrongSeason" and st == ADConstants.STATE.PLANTING then
+                self:releaseVehicle(order)
+                self:setOrderState(order, ADConstants.STATE.WAITING_SEASON, 18, ADUtils.getFillTypeTitle(order.cropName))
+                return
+            elseif (stopClass == "AIMessageErrorGraintankIsFull" or stopClass == "AIMessageErrorIsFull") and st == ADConstants.STATE.HARVESTING and finishedVeh ~= nil then
+                -- Combine tank filled to 100% before 2s poll: already drained above, resume immediately without burning a retry
+                self:releaseVehicle(order)
+                self:beginFieldStage(order, settings, "HARVEST", 1.0, finishedVeh)
+                return
+            elseif stopClass == "AIMessageErrorOutOfFill" and finishedVeh ~= nil and (st == ADConstants.STATE.PLANTING or st == ADConstants.STATE.FERTILIZING) then
+                local fills = (st == ADConstants.STATE.PLANTING) and { "SEEDS" } or { "FERTILIZER", "LIQUIDFERTILIZER" }
+                local okRefill, cost, reason = ADLogisticsService.checkAndTopUpVehicle(order.farmId, finishedVeh, fills, settings.freightPct)
+                if okRefill then
+                    local role, durFactor = self:roleForState(st)
+                    self:releaseVehicle(order)
+                    self:beginFieldStage(order, settings, role, durFactor, finishedVeh)
+                    return
+                end
+                self:releaseVehicle(order)
+                self:setOrderState(order, ADConstants.STATE.ERROR, order.progress, ADUtils.getText("ad_msg_" .. tostring(reason), tostring(reason)))
+                return
+            end
+
             local stillHarvestable = false
             if st == ADConstants.STATE.HARVESTING then
-                stillHarvestable = ADFieldJobService.isFieldReadyForHarvest(order.fieldId, order.cropName)
+                local readyNow, _, _, readyRatio = ADFieldJobService.isFieldReadyForHarvest(order.fieldId, order.cropName)
+                -- When FS22 reports AIMessageSuccessFinishedJob after real work, tolerate tiny missed headland corners (<50% samples)
+                if stopClass == "AIMessageSuccessFinishedJob" and order.stageTimerMs >= ADConstants.MIN_REAL_STAGE_MS then
+                    stillHarvestable = readyNow and (readyRatio or 0) >= 0.5
+                else
+                    stillHarvestable = readyNow
+                end
             end
-            local stoppedTooEarly = (order.stageTimerMs < ADConstants.MIN_REAL_STAGE_MS) or stillHarvestable
+            local isErrorStop = (stopClass ~= "" and stopClass ~= "AIMessageSuccessFinishedJob")
+            local stoppedTooEarly = isErrorStop or (order.stageTimerMs < ADConstants.MIN_REAL_STAGE_MS) or stillHarvestable
             if stoppedTooEarly then
                 if (order.retryCount or 0) < ADConstants.MAX_STAGE_RETRIES then
                     order.retryCount = (order.retryCount or 0) + 1
                     self:releaseVehicle(order)
                     local role, durFactor = self:roleForState(st)
-                    ADUtils.log("Order #%d (%s) stopped early / crop remains; auto-retry %d/%d",
-                        order.id, ADConstants.getStateName(st), order.retryCount, ADConstants.MAX_STAGE_RETRIES)
+                    ADUtils.log("Order #%d (%s) stopped early (%s) / crop remains; auto-retry %d/%d",
+                        order.id, ADConstants.getStateName(st), stopClass ~= "" and stopClass or "early", order.retryCount, ADConstants.MAX_STAGE_RETRIES)
                     self:beginFieldStage(order, settings, role, durFactor)
                     return
                 end
                 self:releaseVehicle(order)
-                local msg = ADUtils.formatText("ad_msg_ai_stopped", ADConstants.getStateName(st))
+                local detail = (stopText ~= "" and stopText) or (stopClass ~= "" and stopClass) or nil
+                local msg = detail ~= nil
+                    and ADUtils.formatText("ad_msg_ai_failed", ADConstants.getStateName(st), detail)
+                    or ADUtils.formatText("ad_msg_ai_stopped", ADConstants.getStateName(st))
                 self:addAlert(string.format("#%d: %s", order.id, msg), 2)
                 self:setOrderState(order, ADConstants.STATE.ERROR, order.progress, msg)
                 return
             end
-            local finishedVeh = vehicle
+
             self:releaseVehicle(order)
             if st == ADConstants.STATE.HARVESTING and finishedVeh ~= nil and settings.logisticsMode == ADConstants.MODE.REALISTIC and ADFleetService ~= nil then
                 local hx, hz = ADFleetService.getFarmHomePosition(order.farmId)
@@ -1228,8 +1430,11 @@ function ADDirectorManager:processOrder(order, dtMs)
             local info = ADFieldJobService.inspectField(field)
             local sameCrop = info.hasCrop and info.cropName ~= nil and string.upper(info.cropName) == order.cropName
 
-            if sameCrop and info.isReadyToHarvest and order.cycleType == ADConstants.CYCLE.FULL_CYCLE then
-                self:setOrderState(order, ADConstants.STATE.HARVESTING, 72, "Ready!")
+            if info.isReadyToHarvest and order.cycleType == ADConstants.CYCLE.FULL_CYCLE then
+                if info.cropName ~= nil then
+                    order.cropName = string.upper(info.cropName)
+                end
+                self:setOrderState(order, ADConstants.STATE.HARVESTING, 72, info.cropTitle or "Ready!")
                 self:beginFieldStage(order, settings, "HARVEST", 1.0)
             elseif sameCrop then
                 self:setOrderState(order, ADConstants.STATE.WAITING_GROWTH, 58, string.format("%d/%d", info.growthState, info.maxGrowthState))
@@ -1284,6 +1489,10 @@ function ADDirectorManager:processOrder(order, dtMs)
         end
 
     elseif st == ADConstants.STATE.LIMING then
+        if settings.logisticsMode == ADConstants.MODE.REALISTIC then
+            self:beginFieldStage(order, settings, "FERTILIZE", 0.6)
+            return
+        end
         self:chargeStageWage(order, dtMs, settings)
         order.stageTimerMs = order.stageTimerMs + dtMs
         if order.stageTimerMs >= order.stageDurationMs then
@@ -1293,6 +1502,10 @@ function ADDirectorManager:processOrder(order, dtMs)
         end
 
     elseif st == ADConstants.STATE.PREPARE_SOIL then
+        if settings.logisticsMode == ADConstants.MODE.REALISTIC then
+            self:beginFieldStage(order, settings, "SOIL_PREP", 0.8)
+            return
+        end
         self:chargeStageWage(order, dtMs, settings)
         order.stageTimerMs = order.stageTimerMs + dtMs
         local pct = ADUtils.safeDiv(order.stageTimerMs, order.stageDurationMs, 1)
@@ -1314,7 +1527,7 @@ function ADDirectorManager:processOrder(order, dtMs)
         end
         local busy = self:getBusyVehicleIds()
         local match = ADFieldJobService.findBestEquipmentForRole(order.farmId, "PLANT", order.cropName, busy, fx, fz, true)
-        if match == nil and settings.logisticsMode ~= ADConstants.MODE.MANAGER and not settings.allowContractor and not settings.autoRent then
+        if match == nil and (settings.logisticsMode == ADConstants.MODE.REALISTIC or (settings.logisticsMode ~= ADConstants.MODE.MANAGER and not settings.allowContractor and not settings.autoRent)) then
             self:addAlert(string.format("#%d: %s", order.id, ADUtils.getText("ad_msg_no_machine")), 2)
             self:setOrderState(order, ADConstants.STATE.ERROR, order.progress, ADUtils.getText("ad_msg_no_machine"))
             return
@@ -1338,6 +1551,10 @@ function ADDirectorManager:processOrder(order, dtMs)
         self:beginFieldStage(order, settings, "PLANT", 0.9, preVeh)
 
     elseif st == ADConstants.STATE.PLANTING then
+        if settings.logisticsMode == ADConstants.MODE.REALISTIC then
+            self:beginFieldStage(order, settings, "PLANT", 0.9)
+            return
+        end
         self:chargeStageWage(order, dtMs, settings)
         order.stageTimerMs = order.stageTimerMs + dtMs
         local pct = ADUtils.safeDiv(order.stageTimerMs, order.stageDurationMs, 1)
@@ -1355,7 +1572,7 @@ function ADDirectorManager:processOrder(order, dtMs)
         end
         local busy = self:getBusyVehicleIds()
         local match = ADFieldJobService.findBestEquipmentForRole(order.farmId, "FERTILIZE", order.cropName, busy, fx, fz, true)
-        if match == nil and settings.logisticsMode ~= ADConstants.MODE.MANAGER and not settings.allowContractor and not settings.autoRent then
+        if match == nil and (settings.logisticsMode == ADConstants.MODE.REALISTIC or (settings.logisticsMode ~= ADConstants.MODE.MANAGER and not settings.allowContractor and not settings.autoRent)) then
             order.fertPasses = math.max(order.fertPasses or 0, 2)
             if order.cycleType == ADConstants.CYCLE.PLANT_ONLY then
                 self:finishOrderOrRepeat(order, ADUtils.getText("ad_msg_fert_skipped"))
@@ -1383,6 +1600,10 @@ function ADDirectorManager:processOrder(order, dtMs)
         self:beginFieldStage(order, settings, "FERTILIZE", 0.6, preVeh)
 
     elseif st == ADConstants.STATE.FERTILIZING then
+        if settings.logisticsMode == ADConstants.MODE.REALISTIC then
+            self:beginFieldStage(order, settings, "FERTILIZE", 0.6)
+            return
+        end
         self:chargeStageWage(order, dtMs, settings)
         order.stageTimerMs = order.stageTimerMs + dtMs
         local pct = ADUtils.safeDiv(order.stageTimerMs, order.stageDurationMs, 1)
@@ -1393,6 +1614,10 @@ function ADDirectorManager:processOrder(order, dtMs)
         end
 
     elseif st == ADConstants.STATE.WEEDING then
+        if settings.logisticsMode == ADConstants.MODE.REALISTIC then
+            self:beginFieldStage(order, settings, "WEED", 0.5)
+            return
+        end
         self:chargeStageWage(order, dtMs, settings)
         order.stageTimerMs = order.stageTimerMs + dtMs
         local pct = ADUtils.safeDiv(order.stageTimerMs, order.stageDurationMs, 1)
@@ -1426,6 +1651,10 @@ function ADDirectorManager:processOrder(order, dtMs)
         end
 
     elseif st == ADConstants.STATE.HARVESTING then
+        if settings.logisticsMode == ADConstants.MODE.REALISTIC then
+            self:beginFieldStage(order, settings, "HARVEST", 1.0)
+            return
+        end
         self:chargeStageWage(order, dtMs, settings)
         order.stageTimerMs = order.stageTimerMs + dtMs
         local pct = ADUtils.safeDiv(order.stageTimerMs, order.stageDurationMs, 1)
@@ -1437,7 +1666,7 @@ function ADDirectorManager:processOrder(order, dtMs)
 
     elseif st == ADConstants.STATE.LOGISTICS_DELIVER then
         if order.harvestLiters <= 0 then
-            if not order.realHarvestMeasured then
+            if settings.logisticsMode ~= ADConstants.MODE.REALISTIC and not order.realHarvestMeasured then
                 local profile = ADConstants.getCropProfile(order.cropName)
                 local fertBonus = (order.fertPasses or 0) >= 2 and 1.45 or ((order.fertPasses or 0) == 1 and 1.225 or 1.0)
                 order.harvestLiters = math.floor(order.areaHa * profile.yieldPerHa * fertBonus)
@@ -1446,17 +1675,21 @@ function ADDirectorManager:processOrder(order, dtMs)
                 return
             end
         end
-        if order.stageTimerMs == 0 then
+        if settings.logisticsMode == ADConstants.MODE.REALISTIC then
             local okDel, delErr = self:tryStartRealDelivery(order, settings)
             if okDel then
                 return
             end
-            if settings.logisticsMode == ADConstants.MODE.REALISTIC then
-                local errMsg = (delErr == "no_trailer")
-                    and ADUtils.getText("ad_msg_no_trailer")
-                    or ADUtils.formatText("ad_msg_ai_failed", "TRAILER", tostring(delErr or "no_trailer"))
-                self:addAlert(string.format("#%d: %s", order.id, errMsg), 2)
-                self:setOrderState(order, ADConstants.STATE.ERROR, order.progress, errMsg)
+            local errMsg = (delErr == "no_trailer")
+                and ADUtils.getText("ad_msg_no_trailer")
+                or ADUtils.formatText("ad_msg_ai_failed", "TRAILER", tostring(delErr or "no_trailer"))
+            self:addAlert(string.format("#%d: %s", order.id, errMsg), 2)
+            self:setOrderState(order, ADConstants.STATE.ERROR, order.progress, errMsg)
+            return
+        end
+        if order.stageTimerMs == 0 then
+            local okDel = self:tryStartRealDelivery(order, settings)
+            if okDel then
                 return
             end
         end
@@ -1472,7 +1705,21 @@ function ADDirectorManager:processOrder(order, dtMs)
             local ratio = best.pricePerLiter / peak
             order.lastNote = string.format("%d%% (%s)", math.floor(ratio * 100), best.name)
             if ratio >= ADConstants.BEST_PRICE_RATIO then
-                self:setOrderState(order, ADConstants.STATE.SELLING, 96, best.name)
+                if settings.logisticsMode == ADConstants.MODE.REALISTIC then
+                    local avail = ADLogisticsService.getFarmStorageAmount(order.farmId, order.cropName)
+                    local want = (order.harvestLiters ~= nil and order.harvestLiters > 0) and math.min(avail, order.harvestLiters) or avail
+                    if want <= 0 then
+                        self:finishOrderOrRepeat(order, ADUtils.getText("ad_msg_silo_empty"))
+                        return
+                    end
+                    local pulled = ADLogisticsService.takeFromFarmStorage(order.farmId, order.cropName, want)
+                    order.harvestLiters = pulled > 0 and pulled or want
+                    order.realHarvestMeasured = true
+                    order.sellStrategy = ADConstants.SELL.SELL_NOW
+                    self:setOrderState(order, ADConstants.STATE.LOGISTICS_DELIVER, 94, best.name)
+                else
+                    self:setOrderState(order, ADConstants.STATE.SELLING, 96, best.name)
+                end
             end
         end
 
@@ -1514,7 +1761,10 @@ end
 
 function ADDirectorManager:advanceAfterStage(order, settings)
     local st = order.state
-    if st == ADConstants.STATE.PREPARE_SOIL then
+    if st == ADConstants.STATE.LIMING then
+        order.limeDone = true
+        self:setOrderState(order, ADConstants.STATE.QUEUED, 10, "Lime OK")
+    elseif st == ADConstants.STATE.PREPARE_SOIL then
         self:setOrderState(order, ADConstants.STATE.RESUPPLY_SEED, 20, "")
     elseif st == ADConstants.STATE.PLANTING then
         self:setOrderState(order, ADConstants.STATE.RESUPPLY_FERT, 42, "")
@@ -1529,12 +1779,16 @@ function ADDirectorManager:advanceAfterStage(order, settings)
         order.weedDone = true
         self:setOrderState(order, ADConstants.STATE.WAITING_GROWTH, 66, "Weed OK")
     elseif st == ADConstants.STATE.HARVESTING then
-        if not order.realHarvestMeasured and order.harvestLiters <= 0 then
+        if settings.logisticsMode ~= ADConstants.MODE.REALISTIC and not order.realHarvestMeasured and order.harvestLiters <= 0 then
             local profile = ADConstants.getCropProfile(order.cropName)
             local fertBonus = (order.fertPasses or 0) >= 2 and 1.45 or ((order.fertPasses or 0) == 1 and 1.225 or 1.0)
             order.harvestLiters = math.floor(order.areaHa * profile.yieldPerHa * fertBonus)
         end
-        self:setOrderState(order, ADConstants.STATE.LOGISTICS_DELIVER, 86, string.format("%d L", math.floor(order.harvestLiters)))
+        if order.harvestLiters <= 0 then
+            self:finishOrderOrRepeat(order, "0 L")
+        else
+            self:setOrderState(order, ADConstants.STATE.LOGISTICS_DELIVER, 86, string.format("%d L", math.floor(order.harvestLiters)))
+        end
     end
 end
 
@@ -1733,6 +1987,7 @@ function ADDirectorManager:saveToSavegame(savegameDirectory)
         return
     end
 
+    xmlFile:setInt("autoDirector#schemaVersion", ADConstants.SAVE_SCHEMA_VERSION or 2)
     xmlFile:setInt("autoDirector#nextOrderId", self.nextOrderId)
     xmlFile:setInt("autoDirector#lastInterestDay", self.lastInterestDay or 0)
 
@@ -1818,7 +2073,7 @@ function ADDirectorManager:saveToSavegame(savegameDirectory)
 
     xmlFile:save()
     xmlFile:delete()
-    ADUtils.log("Saved v1.3 state (%d orders, %d farms, %d audit) to %s", oIdx, sIdx, aIdx, filename)
+    ADUtils.log("Saved v%s state (%d orders, %d farms, %d audit) to %s", ADConstants.MOD_VERSION, oIdx, sIdx, aIdx, filename)
 end
 
 function ADDirectorManager:loadFromSavegame(savegameDirectory)
@@ -1834,6 +2089,8 @@ function ADDirectorManager:loadFromSavegame(savegameDirectory)
         return
     end
 
+    local schemaVersion = xmlFile:getInt("autoDirector#schemaVersion", 1)
+    local migrateLegacy = schemaVersion < (ADConstants.SAVE_SCHEMA_VERSION or 2)
     self.nextOrderId = xmlFile:getInt("autoDirector#nextOrderId", 1)
     self.lastInterestDay = xmlFile:getInt("autoDirector#lastInterestDay", 0)
     self.peakPrices = {}
@@ -1852,16 +2109,24 @@ function ADDirectorManager:loadFromSavegame(savegameDirectory)
 
     xmlFile:iterate("autoDirector.farmSettings.farm", function(_, key)
         local fid = xmlFile:getInt(key .. "#farmId", 1)
+        local loadedMode = xmlFile:getInt(key .. "#logisticsMode", ADConstants.MODE.REALISTIC)
+        local loadedContractor = xmlFile:getBool(key .. "#allowContractor", false)
+        local loadedAutoRent = xmlFile:getBool(key .. "#autoRent", false)
+        if migrateLegacy then
+            loadedMode = ADConstants.MODE.REALISTIC
+            loadedContractor = false
+            loadedAutoRent = false
+        end
         self.farmSettings[fid] = {
             farmId = fid,
-            logisticsMode = xmlFile:getInt(key .. "#logisticsMode", ADConstants.MODE.REALISTIC),
+            logisticsMode = loadedMode,
             maxWorkers = xmlFile:getInt(key .. "#maxWorkers", ADConstants.DEFAULT_MAX_WORKERS),
             hourlyWage = xmlFile:getInt(key .. "#hourlyWage", ADConstants.DEFAULT_HOURLY_WAGE),
             freightPct = xmlFile:getInt(key .. "#freightPct", ADConstants.DEFAULT_FREIGHT_PCT),
             subsidyPct = xmlFile:getInt(key .. "#subsidyPct", 0),
             speedLimitKmh = xmlFile:getInt(key .. "#speedLimitKmh", 32),
-            allowContractor = xmlFile:getBool(key .. "#allowContractor", false),
-            autoRent = xmlFile:getBool(key .. "#autoRent", false),
+            allowContractor = loadedContractor,
+            autoRent = loadedAutoRent,
             doubleFertilize = xmlFile:getBool(key .. "#doubleFertilize", true),
             autoWeed = xmlFile:getBool(key .. "#autoWeed", true),
             autoLime = xmlFile:getBool(key .. "#autoLime", true),
@@ -1882,6 +2147,10 @@ function ADDirectorManager:loadFromSavegame(savegameDirectory)
             prodRev = xmlFile:getFloat(key .. "#prodRev", 0),
         }
     end)
+    if migrateLegacy then
+        ADUtils.log("Migrated legacy savegame (schema v%d -> v%d): enforced 100%% REALISTIC NPC mode on all farms.",
+            schemaVersion, ADConstants.SAVE_SCHEMA_VERSION or 2)
+    end
 
     xmlFile:iterate("autoDirector.orders.order", function(_, key)
         local id = xmlFile:getInt(key .. "#id", 0)

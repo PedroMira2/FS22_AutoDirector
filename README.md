@@ -1,10 +1,11 @@
 # FS22_AutoDirector (Diretor Autônomo da Fazenda)
 
-Suite completa **multiplayer-first** de automação e comando para **Farming Simulator 22** (`descVersion="80"`, **v1.5.0.0**).
+Suite completa **multiplayer-first** de automação e comando para **Farming Simulator 22** (`descVersion="80"`, **v1.5.1.0**).
 
-## Novidades da v1.5.0.0 (Fluxo 100% Realista com NPCs & Caseiro Simplificado)
-- **Colheita e entrega 100% visuais com NPCs:** modo **Realista** agora é padrão — NPC entra na colheitadeira, colhe o campo, o trator busca e acopla automaticamente a carreta da fazenda, transporta até o silo ou ponto de venda (`AIJobDeliver`) e **retorna para a sede** (`RETURNING_HOME`). Nunca mais teleporta grãos invisivelmente no modo Realista.
-- **Caseiro Autônomo simplificado e sem bugs:** botão principal claro (**Ligar / Desligar Caseiro**), indicador de status no topo, estratégia selecionada destacada, ativação imediata sem espera de 45 s, compra de barra de corte (`CUTTERS`) ao montar frota faltante e retomada automática de ordens quando uma máquina fica livre.
+## Novidades da v1.5.1.0 (Correções Críticas de IA de Campo & 100% NPCs Reais)
+- **APIs reais do FS22 corrigidas (`FieldJobService`):** substituídas chamadas inexistentes do density map por `FSDensityMapUtil.getIsFieldAtWorldPos` e `FSDensityMapUtil.getFieldDataAtWorldPosition`; cálculo de pontos de entrada alcançáveis (`fieldDimensions` + `aiSystem:getIsPositionReachable` + ângulo real das fileiras) e **início direto (`isDirectStart = true`, igual pressionar H)** quando a colheitadeira/trator já está na borda ou dentro do campo.
+- **Zero timers falsos em TODAS as ordens (incluindo saves antigos):** migração automática de saves v1.4 para modo **Realista** (`schemaVersion=2`), bloqueio total de timers invisíveis no modo Realista (colheita, plantio, preparo, fertilização, entrega e venda no pico de preço), e monitoramento em tempo real de `MessageType.AI_JOB_STOPPED` (drenagem automática quando o tanque enche, reabastecimento automático se faltar semente/adubo, e retentativa inteligente em outros pontos do campo).
+- **Caseiro Autônomo simplificado (aba Auto):** botão claro **Ligar / Desligar Caseiro**, ativação imediata, compra de barra de corte (`CUTTERS`) e retomada automática de ordens quando uma máquina fica livre.
 
 ## Novidades da v1.3.0.0 (20+ Funções Integradas)
 
