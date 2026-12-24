@@ -721,12 +721,33 @@ function ADFieldJobService.cutterSupportsFruit(obj, targetFruitIdx)
     return true
 end
 
+-- Official FS22 fruitType index lookup (FS22 FruitTypeManager exposes getFruitTypeByName, NOT getFruitTypeIndexByName).
+function ADFieldJobService.getFruitTypeIndexByName(cropName)
+    if cropName == nil or cropName == "" then
+        return nil
+    end
+    local upper = string.upper(tostring(cropName))
+    if g_fruitTypeManager ~= nil and g_fruitTypeManager.getFruitTypeByName ~= nil then
+        local ok, desc = pcall(g_fruitTypeManager.getFruitTypeByName, g_fruitTypeManager, upper)
+        if ok and desc ~= nil and desc.index ~= nil then
+            return desc.index
+        end
+    end
+    if FruitType ~= nil and FruitType[upper] ~= nil then
+        return FruitType[upper]
+    end
+    return nil
+end
+
+function ADFieldJobService.collectVehicleAttachments(vehicle)
+    local all = {}
+    collectAttachments(vehicle, all, {})
+    return all
+end
+
 local function getTargetFruitAndFill(cropName)
     local targetFillIdx = cropName ~= nil and ADUtils.getFillTypeIndexByName(cropName) or nil
-    local targetFruitIdx = nil
-    if cropName ~= nil and g_fruitTypeManager ~= nil and g_fruitTypeManager.getFruitTypeIndexByName ~= nil then
-        targetFruitIdx = g_fruitTypeManager:getFruitTypeIndexByName(string.upper(cropName))
-    end
+    local targetFruitIdx = ADFieldJobService.getFruitTypeIndexByName(cropName)
     return targetFruitIdx, targetFillIdx
 end
 
@@ -951,7 +972,9 @@ function ADFieldJobService.findBestEquipmentForRole(farmId, role, cropName, busy
         if v ~= nil and v.getOwnerFarmId ~= nil and v:getOwnerFarmId() == farmId then
             local vid = v.id or 0
             local busyByOrder = busyVehicleIds ~= nil and busyVehicleIds[vid] == true
-            local busyByAI = v.getIsAIActive ~= nil and v:getIsAIActive() or false
+            local busyByAI = (v.getIsAIActive ~= nil and v:getIsAIActive())
+                or (ADFieldPilot ~= nil and ADFieldPilot.isVehicleActive(vid))
+                or false
             local driven = isVehicleDrivenByHuman(v)
             local stationary = isVehicleStationary(v)
 
@@ -1122,6 +1145,7 @@ function ADFieldJobService.getFleetSummary(farmId, busyVehicleIds)
                 local vid = vehicle.id or 0
                 local isIdle = not (busyVehicleIds ~= nil and busyVehicleIds[vid] == true)
                     and not (vehicle.getIsAIActive ~= nil and vehicle:getIsAIActive())
+                    and not (ADFieldPilot ~= nil and ADFieldPilot.isVehicleActive(vid))
                     and not isVehicleDrivenByHuman(vehicle)
                 if isIdle and not hasSpec(vehicle, "combine") and hasSpec(vehicle, "attacherJoints") then
                     hasIdleTractor = true
@@ -1347,8 +1371,8 @@ function ADFieldJobService.startFieldWorkJob(vehicle, field, farmId, cropName, r
     end
 
     -- Select seed on sower if cropName requested and supported
-    if cropName ~= nil and g_fruitTypeManager ~= nil then
-        local fruitIdx = g_fruitTypeManager:getFruitTypeIndexByName(string.upper(cropName))
+    if cropName ~= nil then
+        local fruitIdx = ADFieldJobService.getFruitTypeIndexByName(cropName)
         if fruitIdx ~= nil then
             local all = {}
             collectAttachments(vehicle, all, {})
@@ -1444,6 +1468,9 @@ function ADFieldJobService.stopVehicleAI(vehicle)
     if g_server == nil or vehicle == nil then
         return
     end
+    if ADFieldPilot ~= nil and vehicle.id ~= nil then
+        ADFieldPilot.stopVehicle(vehicle.id)
+    end
     pcall(function()
         if vehicle.getIsAIActive ~= nil and vehicle:getIsAIActive() then
             local msg = nil
@@ -1512,7 +1539,7 @@ function ADFieldJobService.canCropBePlantedNow(cropName)
             return true
         end
     end
-    local fruitIdx = g_fruitTypeManager:getFruitTypeIndexByName(string.upper(cropName))
+    local fruitIdx = ADFieldJobService.getFruitTypeIndexByName(cropName)
     if fruitIdx == nil then
         return true
     end

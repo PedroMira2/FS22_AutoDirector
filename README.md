@@ -1,11 +1,11 @@
 # FS22_AutoDirector (Diretor Autônomo da Fazenda)
 
-Suite completa **multiplayer-first** de automação e comando para **Farming Simulator 22** (`descVersion="80"`, **v1.5.1.0**).
+Suite completa **multiplayer-first** de automação e comando para **Farming Simulator 22** (`descVersion="80"`, **v1.6.0.0**).
 
-## Novidades da v1.5.1.0 (Correções Críticas de IA de Campo & 100% NPCs Reais)
-- **APIs reais do FS22 corrigidas (`FieldJobService`):** substituídas chamadas inexistentes do density map por `FSDensityMapUtil.getIsFieldAtWorldPos` e `FSDensityMapUtil.getFieldDataAtWorldPosition`; cálculo de pontos de entrada alcançáveis (`fieldDimensions` + `aiSystem:getIsPositionReachable` + ângulo real das fileiras) e **início direto (`isDirectStart = true`, igual pressionar H)** quando a colheitadeira/trator já está na borda ou dentro do campo.
-- **Zero timers falsos em TODAS as ordens (incluindo saves antigos):** migração automática de saves v1.4 para modo **Realista** (`schemaVersion=2`), bloqueio total de timers invisíveis no modo Realista (colheita, plantio, preparo, fertilização, entrega e venda no pico de preço), e monitoramento em tempo real de `MessageType.AI_JOB_STOPPED` (drenagem automática quando o tanque enche, reabastecimento automático se faltar semente/adubo, e retentativa inteligente em outros pontos do campo).
-- **Caseiro Autônomo simplificado (aba Auto):** botão claro **Ligar / Desligar Caseiro**, ativação imediata, compra de barra de corte (`CUTTERS`) e retomada automática de ordens quando uma máquina fica livre.
+## Novidades da v1.6.0.0 (Piloto Próprio `ADFieldPilot` + Correção Fatal do `FruitTypeManager`)
+- **Piloto próprio de NPC (`ADFieldPilot`) — sem depender da IA nativa frágil do FS22:** o próprio mod coloca fisicamente o NPC na cabine, liga o motor, desdobra/abaixa/liga implementos e colheitadeiras, dirige até o implemento para acoplar, percorre o campo fileira por fileira usando a geometria real (`fieldDimensions`), faz manobras de cabeceira e desatolamento automático, e dirige a máquina de volta para a sede ao concluir.
+- **Correção do crash fatal em `log.txt`:** substituído `g_fruitTypeManager:getFruitTypeIndexByName` (inexistente no FS22) por `g_fruitTypeManager:getFruitTypeByName(name).index`, eliminando os erros ao colher, plantar e clicar em campos no painel.
+- **100% realista no modo Realista:** descarga automática do tanque da colheitadeira (>=85%), reabastecimento contínuo de semente/adubo/herbicida, pausa automática limpa se o jogador entrar na cabine, e zero timers invisíveis.
 
 ## Novidades da v1.3.0.0 (20+ Funções Integradas)
 
